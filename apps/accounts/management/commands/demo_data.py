@@ -29,7 +29,7 @@ from apps.chat.models import ChatMessage
 from apps.downloads import models as dl
 from apps.events.models import Event
 from apps.forums.models import Forum, ForumPermission, Post, PostReaction, Reaction, Topic, TopicSubscription
-from apps.forums.services import create_reply, create_topic, recount_forum, recount_topic
+from apps.forums.services import create_reply, create_topic, edit_post, recount_forum, recount_topic
 from apps.gallery import models as gal
 from apps.gallery.services import make_thumbnail
 from apps.messaging.services import add_message, start_conversation
@@ -292,10 +292,12 @@ class Command(BaseCommand):
             self.messages(users)
             self.chat(users)
             self.poll_quote_and_reports(forums, users)
+            self.edits(users)
             self.site(groups, posts)
             self.daily(forums, users)
             self.events(users)
             self.downloads(groups, users)
+            self.moderation(forums, users, groups, password)
         # Noto Emoji smileys for the chatbox picker and posts.
         call_command("swap_emoticons", apply=True, add_missing=True, stdout=io.StringIO())
         self.stdout.write(self.style.SUCCESS(
@@ -467,6 +469,48 @@ class Command(BaseCommand):
                             "This reads like a joke reply, could it move to the lounge?")
         line = ChatMessage.objects.order_by("-created_at").first()
         reports.file_report(users["Pathfinder"], Report.CHAT, line, "spam")
+
+    def edits(self, users):
+        """Two edits of the coastal patrol plan, for the "Edited" note and the post's edit history."""
+        post = Topic.objects.get(title="Saturday night flight: coastal patrol").posts.order_by("created_at")[0]
+        nightjar = users["Nightjar"]
+        for hours, old, new, reason in (
+            (30, "Fuel: 60%", "Fuel: 80%", "Longer route, more fuel"),
+            (6, "Radio check at 19:45", "Radio check at 19:40 on channel 2", ""),
+        ):
+            edit_post(post, nightjar, post.content.replace(old, new), reason=reason)
+            when = self.ago(hours=hours)
+            post.revisions.filter(pk=post.revisions.latest("pk").pk).update(edited_at=when)
+            Post.objects.filter(pk=post.pk).update(edited_at=when)
+            post.refresh_from_db()
+
+    def moderation(self, forums, users, groups, password):
+        """A forum moderator, a warning, and a new member's posts waiting for approval."""
+        from apps.moderation import penalties
+        from apps.moderation.models import ForumModerator
+        from apps.pages.models import SiteSettings
+
+        ForumModerator.objects.create(forum=forums["Mission planning"], user=users["Pathfinder"])
+        corsair_post = Topic.objects.get(title="Best budget joystick in 2026?").posts.filter(
+            author=users["Corsair"]).first()
+        penalties.warn(
+            users["Corsair"], users["Nightjar"], reason_text="Off topic or in the wrong place", points=1,
+            expire_days=30, post=corsair_post,
+            note_member="Please keep buying advice in Aircraft and kit. Thanks!",
+            note_mods="Friendly nudge, first time.",
+        )
+        settings_row = SiteSettings.objects.filter(pk=1).first() or SiteSettings(pk=1)
+        settings_row.new_member_approval_posts = 3
+        settings_row.save()
+        rookie = User(username="Contrail", email="contrail@example.com", primary_group=groups["Members"],
+                      date_joined=self.ago(hours=5), last_activity=self.ago(minutes=3))
+        rookie.set_password(password)
+        rookie.avatar.save("contrail.png", avatar("Contrail", "#5b7fa6"), save=False)
+        rookie.save()
+        create_topic(forums["Help desk"], rookie, "Hello from a brand new pilot",
+                     P("Hi all! Just joined. Is there a beginners' flight I can tag along on?"))
+        create_reply(Topic.objects.get(title="Favorite virtual airfields"), rookie,
+                     P("Lukla is terrifying and I love it."))
 
     def site(self, groups, posts):
         Banner.objects.create(image=banner(), alt_text="Skyline Flyers", is_active=True)

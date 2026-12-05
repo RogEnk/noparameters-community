@@ -2,6 +2,8 @@
 
 from django.db import migrations, models
 
+import apps.donations.constraints
+
 
 class Migration(migrations.Migration):
 
@@ -23,7 +25,7 @@ class Migration(migrations.Migration):
                 ('fee_fixed_usd', models.DecimalField(blank=True, decimal_places=2, max_digits=8, null=True)),
             ],
             options={
-                'constraints': [models.CheckConstraint(condition=models.Q(('pk', 1)), name='donation_settings_singleton')],
+                'constraints': [apps.donations.constraints.SingletonPkConstraint(condition=models.Q(('pk', 1)), name='donation_settings_singleton')],
             },
         ),
     ]

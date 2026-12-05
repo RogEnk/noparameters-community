@@ -5,7 +5,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
-from django.db import connection, transaction
+from django.db import transaction
 from django.db.models import F, Prefetch, Q, Sum
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -19,6 +19,7 @@ from apps.daily import services as daily
 from apps.donations.models import Campaign, DonationSettings
 from apps.donations.supporters import supporter_ids
 from apps.gallery.permissions import visible_images
+from apps.ignoring import services as ignoring
 from apps.pages import motd
 from apps.pages.models import MotdQuote, SidebarBlock
 from apps.polls import services as poll_services
@@ -28,11 +29,13 @@ from django.template.defaultfilters import filesizeformat
 from django.views.decorators.csrf import csrf_exempt
 
 from apps.downloads import sending
+from apps.moderation import views as moderation_views
 from apps.notifications import services as bell
 
-from . import attachments, collapsed, merging, permissions, quotes, reactions, services, subscriptions, unread
-from .forms import PostForm, TopicForm
-from .models import Attachment, Forum, Post, Reaction, Topic, TopicRedirect, TopicSubscription
+from . import attachments, collapsed, history, merging, permissions, public, quotes, reactions, services, subscriptions, unread
+from .forms import EditPostForm, EditTopicForm, PostForm, TopicForm
+from .models import Attachment, Forum, Post, PostRevision, Reaction, Topic, TopicRedirect, TopicSubscription
+from .search import SearchForm
 
 TOPICS_PER_PAGE = 30
 POSTS_PER_PAGE = 20
@@ -93,6 +96,8 @@ def index(request):
             "latest_images": (visible_images(request.user).order_by("-created_at")[:4]
                               if Addon.enabled(Addon.GALLERY) else []),
             "emoticons": [e.as_dict() for e in Emoticon.objects.all()],
+            # Chatbox lines from these members are folded away (chatbox.js).
+            "chat_ignored": sorted(ignoring.ignored_ids(request.user, "chat")),
             # Set by chatbox.js when the emoticon panel is opened or closed.
             "smileys_open": request.COOKIES.get("chat_smileys") == "open",
             "sidebar_blocks": sidebar_blocks(request.user),
@@ -144,6 +149,7 @@ def forum_detail(request, pk, slug=None, page_number=None):
             "page": page,
             "subforums": subforums,
             "can_mark_read": tracker.active,
+            "has_feed": public.guest_forums("view").filter(pk=forum.pk).exists(),
             "can_start": request.user.is_authenticated
             and not forum.is_category
             and permissions.can(request.user, "start_topics", forum),
@@ -160,11 +166,9 @@ def topic_detail(request, pk, slug=None, page_number=None):
         return redirect(moved.topic.get_absolute_url() + (f"?{query}" if query else ""), permanent=True)
     if not permissions.can(request.user, "read", topic.forum):
         raise Http404
-    if topic.is_hidden and not (
-        request.user.is_authenticated and request.user.is_forum_moderator
-    ):
+    is_mod = permissions.moderates(request.user, topic.forum)
+    if topic.is_hidden and not is_mod:
         raise Http404
-    is_mod = request.user.is_authenticated and request.user.is_forum_moderator
     posts = topic.posts.select_related("author", "author__primary_group")
     if not is_mod:
         posts = posts.filter(is_hidden=False)
@@ -200,11 +204,20 @@ def topic_detail(request, pk, slug=None, page_number=None):
     page = Paginator(posts, POSTS_PER_PAGE).get_page(page_number or request.GET.get("page"))
     if not request.GET.get("page") and not page_number:
         Topic.objects.filter(pk=topic.pk).update(view_count=F("view_count") + 1)
+    edit_counts = history.revision_counts(page) if request.user.is_authenticated else {}
     for post in page:
         post.can_edit = services.can_edit(request.user, post)
+        post.edit_count = edit_counts.get(post.pk, 0)
+        post.can_view_history = post.edit_count and history.can_view(request.user, post)
     donors = supporter_ids({post.author_id for post in page if post.author_id and post.author.show_supporter_badge})
+    hidden_posts = ignoring.ignored_ids(request.user, "posts")
+    hidden_signatures = ignoring.ignored_ids(request.user, "signatures")
     for post in page:
         post.sandbox_supporter = post.author_id in donors
+        post.ignored = post.author_id in hidden_posts
+        post.hide_signature = post.author_id in hidden_signatures
+    if is_mod:
+        moderation_views.annotate_posts(page, request.user, topic.forum)
     reactions.annotate(page, request.user)
     ranks.annotate((post.author for post in page), forum=topic.forum)
     if tracker.active and page.object_list:
@@ -229,8 +242,8 @@ def topic_detail(request, pk, slug=None, page_number=None):
             "follow_choices": TopicSubscription.FREQUENCIES,
             "form": with_uploads(PostForm(), request.user, topic.forum),
             "is_mod": is_mod,
-            "move_targets": Forum.objects.filter(is_category=False).exclude(pk=topic.forum_id)
-            if is_mod else [],
+            "move_targets": permissions.moderated_forums(request.user).filter(is_category=False)
+            .exclude(pk=topic.forum_id) if is_mod else [],
         },
     )
 
@@ -238,7 +251,7 @@ def topic_detail(request, pk, slug=None, page_number=None):
 def readable_post(request, pk):
     """The post if this visitor may read it, else 404."""
     post = get_object_or_404(Post.objects.select_related("topic__forum", "author"), pk=pk)
-    is_mod = request.user.is_authenticated and request.user.is_forum_moderator
+    is_mod = permissions.moderates(request.user, post.topic.forum)
     if not permissions.can(request.user, "read", post.topic.forum):
         raise Http404
     if (post.topic.is_hidden or post.is_hidden) and not is_mod:
@@ -394,8 +407,8 @@ def attachment_file(request, pk):
         if not (request.user.is_authenticated and attachment.uploader_id == request.user.pk):
             raise Http404
     else:
-        is_mod = request.user.is_authenticated and request.user.is_forum_moderator
         forum = post.topic.forum
+        is_mod = permissions.moderates(request.user, forum)
         if (post.is_hidden or post.topic.is_hidden) and not is_mod:
             raise Http404
         if not permissions.can(request.user, "read", forum):
@@ -453,7 +466,7 @@ def mark_read(request):
 def can_reply(user, topic):
     if not user.is_authenticated:
         return False
-    if topic.is_locked and not user.is_forum_moderator:
+    if topic.is_locked and not permissions.moderates(user, topic.forum):
         return False
     return permissions.can(user, "reply", topic.forum)
 
@@ -474,6 +487,9 @@ def new_topic(request, pk):
             )
             if poll_form.has_poll:
                 poll_services.save_poll(topic, poll_form.cleaned_data)
+        if topic.is_pending:
+            messages.info(request, "Thanks! Your topic will appear once a moderator has approved it.")
+            return redirect(forum)
         return redirect(topic)
     return render(request, "forums/post_form.html", {
         "form": form, "forum": forum, "title": "Start a new topic", "poll_form": poll_form,
@@ -490,6 +506,9 @@ def reply(request, pk):
         post = services.create_reply(
             topic, request.user, form.cleaned_data["content"], ip=services.client_ip(request)
         )
+        if post.is_pending:
+            messages.info(request, "Thanks! Your reply will appear once a moderator has approved it.")
+            return redirect(topic)
         return redirect(post.get_absolute_url())
     return render(
         request, "forums/post_form.html",
@@ -502,16 +521,58 @@ def edit_post(request, pk):
     post = get_object_or_404(Post.objects.select_related("topic__forum"), pk=pk)
     if not services.can_edit(request.user, post):
         raise PermissionDenied
-    form_class = TopicForm if post.is_first_post else PostForm
+    form_class = EditTopicForm if post.is_first_post else EditPostForm
     initial = {"content": post.content, "title": post.topic.title}
     form = with_uploads(form_class(request.POST or None, initial=initial), request.user, post.topic.forum)
     if request.method == "POST" and form.is_valid():
-        services.edit_post(post, request.user, form.cleaned_data["content"], form.cleaned_data.get("title"))
+        if not services.edit_post(post, request.user, form.cleaned_data["content"],
+                                  form.cleaned_data.get("title"), reason=form.cleaned_data.get("edit_reason") or ""):
+            messages.info(request, "Nothing was changed, so the post wasn't saved.")
         return redirect(post.get_absolute_url())
     return render(
         request, "forums/post_form.html",
         {"form": form, "forum": post.topic.forum, "topic": post.topic, "title": "Edit post"},
     )
+
+
+@login_required
+def post_history(request, pk):
+    """Earlier versions of a post, for its author and moderators."""
+    post = readable_post(request, pk)
+    if not history.can_view(request.user, post):
+        raise PermissionDenied
+    return render(request, "forums/post_history.html", {
+        "post": post, "topic": post.topic, "forum": post.topic.forum,
+        "versions": history.versions(post),
+        "can_restore": history.can_restore(request.user, post),
+        "can_delete": history.can_delete_revision(request.user),
+    })
+
+
+@login_required
+def revision_action(request, pk, revision_pk):
+    """Restore an earlier version as the post's text, or (moderators) remove a saved version's text."""
+    if request.method != "POST":
+        raise PermissionDenied
+    post = readable_post(request, pk)
+    revision = get_object_or_404(PostRevision, pk=revision_pk, post=post)
+    action = request.POST.get("action")
+    if action == "restore":
+        if not history.can_restore(request.user, post) or not revision.content:
+            raise PermissionDenied
+        if services.edit_post(post, request.user, revision.content, revision.title or None,
+                              reason="Restored an earlier version"):
+            messages.success(request, "The earlier version is back. The text it replaced is kept in the history.")
+        else:
+            messages.info(request, "That version is the same as the post's current text.")
+        return redirect(post.get_absolute_url())
+    if action == "delete":
+        if not history.can_delete_revision(request.user):
+            raise PermissionDenied
+        history.remove_text(revision)
+        messages.success(request, "That version's text was removed from the post's history.")
+        return redirect("forums:post_history", pk=post.pk)
+    raise PermissionDenied
 
 
 def ipb_attachment(request, ipb_id):
@@ -528,6 +589,8 @@ def ipb_attachment(request, ipb_id):
 
 
 def moderator_required(view):
+    """POST only, by a moderator of every forum. Views that act in one forum use
+    ``post_only`` and check ``permissions.moderates()`` for that forum."""
     @login_required
     def wrapper(request, *args, **kwargs):
         if request.method != "POST" or not request.user.is_forum_moderator:
@@ -538,15 +601,29 @@ def moderator_required(view):
     return wrapper
 
 
-@moderator_required
+def post_only(view):
+    @login_required
+    def wrapper(request, *args, **kwargs):
+        if request.method != "POST":
+            raise PermissionDenied
+        return view(request, *args, **kwargs)
+
+    wrapper.__name__ = view.__name__
+    return wrapper
+
+
+@post_only
 def moderate_topic(request, pk):
     topic = get_object_or_404(Topic.objects.select_related("forum"), pk=pk)
+    _moderator(request, topic.forum)
     action = request.POST.get("action")
     if action not in services.TOPIC_ACTIONS:
         raise PermissionDenied
     target = None
     if action == "move":
-        target = Forum.objects.filter(pk=request.POST.get("forum") or 0).first()
+        target = permissions.moderated_forums(request.user).filter(pk=request.POST.get("forum") or 0).first()
+    if action == "unhide" and moderation_views.approve_instead(request, topic.posts.filter(is_first_post=True).first()):
+        return redirect(topic)
     try:
         forum = services.moderate_topic(topic, action, target)
     except ValueError as exc:
@@ -556,12 +633,15 @@ def moderate_topic(request, pk):
     return redirect(forum if action == "delete" else topic)
 
 
-@moderator_required
+@post_only
 def moderate_post(request, pk):
     post = get_object_or_404(Post.objects.select_related("topic__forum"), pk=pk)
+    _moderator(request, post.topic.forum)
     action = request.POST.get("action")
     if action not in services.POST_ACTIONS:
         raise PermissionDenied
+    if action == "unhide" and moderation_views.approve_instead(request, post):
+        return redirect(post.topic)
     try:
         services.moderate_post(post, action)
     except ValueError as exc:
@@ -571,8 +651,8 @@ def moderate_post(request, pk):
     return redirect(post.topic)
 
 
-def _moderator(request):
-    if not (request.user.is_authenticated and request.user.is_forum_moderator):
+def _moderator(request, forum):
+    if not permissions.moderates(request.user, forum):
         raise PermissionDenied
 
 
@@ -586,14 +666,18 @@ def _post_ids(values):
 @login_required
 def merge_topic(request, pk):
     """Merge this topic's posts into another topic, which keeps going."""
-    _moderator(request)
     topic = get_object_or_404(Topic.objects.select_related("forum"), pk=pk)
+    _moderator(request, topic.forum)
     target_text = request.POST.get("target", request.GET.get("target", ""))
     error = None
     if request.method == "POST":
         target = merging.find_topic(target_text)
         if target is None:
             error = "Couldn't find that topic. Paste its link or its number."
+        elif not permissions.moderates(request.user, target.forum_id):
+            error = "That topic is in a forum you don't moderate."
+        elif moderation_views.has_pending(topic.posts.all()):
+            error = "This topic has posts waiting for approval. Approve or delete them first."
         else:
             title = topic.title if request.POST.get("title") == "this" else None
             try:
@@ -609,14 +693,17 @@ def merge_topic(request, pk):
 @login_required
 def move_posts(request, pk):
     """Split selected posts into a new topic, or move them into another topic."""
-    _moderator(request)
     if request.method != "POST":
         raise PermissionDenied
     topic = get_object_or_404(Topic.objects.select_related("forum"), pk=pk)
+    _moderator(request, topic.forum)
     ids = _post_ids(request.POST.getlist("posts"))
     posts = list(topic.posts.filter(pk__in=ids).select_related("author"))
     if not posts:
         messages.error(request, "Select the posts to move first.")
+        return redirect(topic)
+    if moderation_views.has_pending(posts):
+        messages.error(request, "Some of those posts are waiting for approval. Approve or delete them first.")
         return redirect(topic)
     mode = request.POST.get("mode", "new")
     error = None
@@ -627,8 +714,10 @@ def move_posts(request, pk):
             target = merging.find_topic(request.POST.get("target"))
             if target is None:
                 error = "Couldn't find that topic. Paste its link or its number."
+            elif not permissions.moderates(request.user, target.forum_id):
+                error = "That topic is in a forum you don't moderate."
         else:
-            forum = Forum.objects.filter(pk=request.POST.get("forum") or 0).first()
+            forum = permissions.moderated_forums(request.user).filter(pk=request.POST.get("forum") or 0).first()
         if error is None:
             try:
                 moved_to = merging.move_posts(topic, [p.pk for p in posts], target=target, title=title, forum=forum)
@@ -643,7 +732,7 @@ def move_posts(request, pk):
         "posts": posts,
         "post_ids": ",".join(str(p.pk) for p in posts),
         "mode": mode,
-        "forums": Forum.objects.filter(is_category=False),
+        "forums": permissions.moderated_forums(request.user).filter(is_category=False),
         "forum_id": str(request.POST.get("forum") or topic.forum_id),
         "title": request.POST.get("title", ""),
         "target_text": request.POST.get("target", ""),
@@ -674,30 +763,20 @@ SEARCH_RESULTS_PER_PAGE = 25
 
 
 def search(request):
-    query = (request.GET.get("q") or "").strip()[:200]
+    form = SearchForm(request.GET, request.user)
     page = None
-    if query:
-        readable = permissions.forums_where(request.user, "read")
-        posts = Post.objects.filter(
-            is_hidden=False, topic__is_hidden=False, topic__forum__in=readable
-        ).select_related("topic", "topic__forum")
-        # Each match is found on its own (so Postgres can use the full-text
-        # index) and then combined by id.
-        if connection.vendor == "postgresql":
-            from django.contrib.postgres.search import SearchQuery, SearchVector
-
-            # Uses the GIN index created in migration 0002_post_search_index.
-            content_ids = Post.objects.annotate(
-                search=SearchVector("content", config="english")
-            ).filter(
-                search=SearchQuery(query, config="english", search_type="websearch")
-            ).order_by().values("pk")
-        else:
-            content_ids = Post.objects.filter(content__icontains=query).values("pk")
-        title_ids = (
-            Post.objects.filter(is_first_post=True, topic__title__icontains=query)
-            .order_by().values("pk")
-        )
-        results = posts.filter(Q(pk__in=content_ids) | Q(pk__in=title_ids)).order_by("-created_at")
-        page = Paginator(results, SEARCH_RESULTS_PER_PAGE).get_page(request.GET.get("page"))
-    return render(request, "forums/search.html", {"query": query, "page": page})
+    if form.has_criteria:
+        page = Paginator(form.results(), SEARCH_RESULTS_PER_PAGE).get_page(request.GET.get("page"))
+    keep = request.GET.copy()
+    keep.pop("page", None)
+    open_filters = form.is_bound and any(
+        request.GET.get(k) for k in ("forum", "author", "after", "before", "show", "titles_only", "sort")
+    )
+    return render(request, "forums/search.html", {
+        "form": form,
+        "query": form.cleaned_data.get("q", "") if form.is_valid() else "",
+        "page": page,
+        "topics": form.is_valid() and form.wants_topics,
+        "keep": keep.urlencode(),
+        "open_filters": open_filters or not form.is_valid(),
+    })

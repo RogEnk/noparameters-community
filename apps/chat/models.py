@@ -26,6 +26,7 @@ class ChatMessage(models.Model):
     def as_dict(self):
         return {
             "id": self.pk,
+            "user_id": self.user_id,
             "username": self.username,
             "avatar": self.user.avatar.url if self.user and self.user.avatar else "",
             "profile": self.user.get_absolute_url() + ("#about" if self.user.about_me else "") if self.user else "",

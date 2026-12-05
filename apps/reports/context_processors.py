@@ -1,12 +1,17 @@
 def open_reports(request):
-    """How many reports are waiting, for the Reports link moderators see in the header."""
+    """How many reports are waiting, for the Reports link moderators see in the header.
+
+    Forum moderators see only reports of posts in the forums they moderate.
+    """
+    from apps.forums import permissions
+
     user = getattr(request, "user", None)
-    if user is None or not user.is_authenticated or not user.is_forum_moderator:
+    if not permissions.moderates_any(user):
         return {}
 
     def count():
         from .services import open_count
 
-        return open_count()
+        return open_count(user)
 
     return {"open_report_count": count, "can_see_reports": True}

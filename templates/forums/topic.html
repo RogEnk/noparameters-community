@@ -37,7 +37,8 @@
 {% if page.number == 1 %}{% topic_poll topic %}{% endif %}
 {% include "forums/_pagination.html" %}
 {% for post in page %}
-<article class="post{% if post.is_hidden %} hidden-post{% endif %}" id="post-{{ post.pk }}" data-post="{{ post.pk }}">
+{% if post.ignored %}<div class="ignored-stub" data-ignored-stub="post-{{ post.pk }}">You're ignoring <strong>{{ post.author.username }}</strong>. <button type="button" class="link" data-show-ignored="post-{{ post.pk }}">Show this post anyway</button></div>{% endif %}
+<article class="post{% if post.is_hidden %} hidden-post{% endif %}" id="post-{{ post.pk }}" data-post="{{ post.pk }}"{% if post.ignored %} hidden data-ignored{% endif %}>
   <aside class="post-author">
     {% if post.author %}
       <a class="author-name" href="{{ post.author.get_absolute_url }}">{{ post.author.username }}</a>
@@ -57,24 +58,31 @@
     <header class="muted">
       {% if is_mod %}<label class="post-select" title="Select to split or move"><input type="checkbox" data-select-post="{{ post.pk }}" aria-label="Select this post"></label>{% endif %}
       <a href="#post-{{ post.pk }}" title="{{ post.created_at|date:'M j, Y g:i A' }}">Posted {{ post.created_at|date:"F j, Y" }}</a>
-      {% if post.edited_at %} · edited {{ post.edited_at|date:"M j, Y" }}{% if post.edited_by_name %} by {{ post.edited_by_name }}{% endif %}{% endif %}
       {% if post.can_edit %} · <a href="{% url 'forums:edit_post' post.pk %}">Edit</a>{% endif %}
-      {% if post.is_hidden %} · <span class="badge">Hidden</span>{% endif %}
+      {% if post.pending_id %} · <span class="badge lock">Awaiting approval</span>{% elif post.is_hidden %} · <span class="badge">Hidden</span>{% endif %}
       {% if user.is_authenticated and post.author_id != user.pk and not post.is_hidden %} · <a class="report-link-inline" href="{% url 'reports:new' 'post' post.pk %}" data-report rel="nofollow" title="Report this post to the moderators">Report</a>{% endif %}
-      {% if is_mod and not post.is_first_post %}
+      {% if post.pending_id %}
+      <form method="post" action="{% url 'moderation:queue' %}" class="inline">
+        {% csrf_token %}<input type="hidden" name="pending" value="{{ post.pending_id }}"><input type="hidden" name="next" value="{{ request.get_full_path }}"> ·
+        <button class="link" name="action" value="approve">Approve</button> ·
+        <button class="link" name="action" value="reject" onclick="return confirm('Delete this {% if post.is_first_post %}topic{% else %}post{% endif %}?')">Delete</button>
+      </form>
+      {% elif is_mod and not post.is_first_post %}
       <form method="post" action="{% url 'forums:moderate_post' post.pk %}" class="inline">
         {% csrf_token %} ·
         <button class="link" name="action" value="{{ post.is_hidden|yesno:'unhide,hide' }}">{{ post.is_hidden|yesno:"Unhide,Hide" }}</button> ·
         <button class="link" name="action" value="delete" onclick="return confirm('Delete this post?')">Delete</button>
       </form>
       {% endif %}
-      {% if is_mod %}
+      {% if post.can_warn %} · <a href="{% url 'moderation:warn' post.author_id %}?post={{ post.pk }}" title="Warn {{ post.author.username }} about this post">Warn</a>{% endif %}
+      {% if is_mod and user.is_forum_moderator and not post.pending_id %}
       <form method="post" action="{% url 'forums:add_to_motd' post.pk %}" class="inline">
         {% csrf_token %} · <button class="link" title="Use this post as a message of the day">Add to MOTD</button>
       </form>
       {% endif %}
     </header>
     <div class="post-body">{{ post.content|clean_html }}</div>
+    {% if post.edited_at %}{% include "forums/_edited_note.html" %}{% endif %}
     <div class="post-foot">
       {% include "forums/_reactions.html" %}
       {% if can_reply %}
@@ -84,7 +92,7 @@
       </div>
       {% endif %}
     </div>
-    {% if post.author.signature %}<div class="signature">{{ post.author.signature|clean_signature }}</div>{% endif %}
+    {% if post.author.signature and not post.hide_signature %}<div class="signature">{{ post.author.signature|clean_signature }}</div>{% endif %}
   </div>
 </article>
 {% endfor %}
@@ -93,7 +101,7 @@
 {% if can_reply %}
 <section class="box reply-box" id="reply">
   <h2 class="box-title">Reply to this topic</h2>
-  <form method="post" action="{% url 'forums:reply' topic.pk %}" class="stacked" id="reply-form">
+  <form method="post" action="{% url 'forums:reply' topic.pk %}" class="stacked" id="reply-form" data-draft="{{ user.pk }}">
     {% csrf_token %}
     {{ form.content }}
     <button type="submit" class="button primary">Post reply</button>
@@ -122,5 +130,5 @@
 {% endif %}
 {% endblock %}
 
-{% block scripts %}{% load static %}{% if is_mod %}<script src="{% static 'js/post-select.js' %}" data-topic="{{ topic.pk }}"></script>{% endif %}{% if can_reply %}{% include "forums/_editor.html" %}
+{% block scripts %}{% load static %}<script src="{% static 'js/ignore.js' %}"></script>{% if is_mod %}<script src="{% static 'js/post-select.js' %}" data-topic="{{ topic.pk }}"></script>{% endif %}{% if can_reply %}{% include "forums/_editor.html" %}
 {% load static %}<script src="{% static 'js/quotes.js' %}" data-topic="{{ topic.pk }}" data-quote-url="{% url 'forums:quote_post' 0 %}"></script>{% endif %}{% endblock %}

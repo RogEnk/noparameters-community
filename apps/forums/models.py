@@ -124,6 +124,7 @@ class Post(models.Model):
     created_at = models.DateTimeField(default=timezone.now, db_index=True)
     edited_at = models.DateTimeField(null=True, blank=True)
     edited_by_name = models.CharField(max_length=255, blank=True)
+    edit_reason = models.CharField(max_length=255, blank=True)
     ip_address = models.GenericIPAddressField(null=True, blank=True)
     is_first_post = models.BooleanField(default=False)
     is_hidden = models.BooleanField(default=False)
@@ -144,6 +145,34 @@ class Post(models.Model):
         if self.author and not self.author_name:
             self.author_name = self.author.username
         super().save(*args, **kwargs)
+
+
+class PostRevision(models.Model):
+    """A post's text as it was before one edit, with who made the edit, when and why.
+
+    The newest revision's edit produced the post's current text; the oldest
+    revision holds the text as first posted (when the history goes back that far:
+    IPB may have pruned older edits before the import).
+    """
+
+    post = models.ForeignKey(Post, on_delete=models.CASCADE, related_name="revisions")
+    content = models.TextField()
+    # The topic's title before the edit, for first posts; blank when not known.
+    title = models.CharField(max_length=255, blank=True)
+    edited_at = models.DateTimeField(default=timezone.now)
+    edited_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+",
+    )
+    edited_by_name = models.CharField(max_length=255, blank=True)
+    reason = models.CharField(max_length=255, blank=True)
+    ipb_id = models.PositiveIntegerField(null=True, blank=True, unique=True)
+
+    class Meta:
+        ordering = ["edited_at", "pk"]
+        indexes = [models.Index(fields=["post", "edited_at"])]
+
+    def __str__(self):
+        return f"Edit of post {self.post_id} at {self.edited_at:%Y-%m-%d %H:%M}"
 
 
 class Attachment(models.Model):

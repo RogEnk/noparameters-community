@@ -27,12 +27,14 @@ invented.
 
 - **Forums:** categories, sub-forums, pinned/locked/hidden topics, a rich-text
   editor with drag-and-drop pictures and files, quote and multi-quote, polls,
-  signatures, @mentions, unread markers, search, and moderation tools
+  signatures, @mentions, unread markers, search with filters, and moderation tools
   including merge, split and move.
 - **Notification bell** with a history of mentions, quotes, reactions, replies
   and messages, and a **report queue** where moderators handle reported
   posts, messages and chat lines.
 - **Members page** to browse, search, filter and sort members.
+- **RSS feeds** of new topics (whole forum and per forum) and a **sitemap**
+  for search engines, both limited to what guests may read.
 - **Member groups and permissions:** per-forum, per-group rights to view,
   read, post, reply, upload and download, and the same idea for the gallery
   and downloads.

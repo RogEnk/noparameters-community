@@ -10,6 +10,7 @@ import tempfile
 from pathlib import Path
 
 import environ
+from config.database import database_config
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -69,6 +70,7 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    "django.contrib.sitemaps",
     "channels",
     "apps.accounts",
     "apps.forums",
@@ -85,7 +87,9 @@ INSTALLED_APPS = [
     "apps.donations",
     "apps.notifications",
     "apps.reports",
+    "apps.ignoring",
     "apps.daily",
+    "apps.moderation",
 ]
 
 MIDDLEWARE = [
@@ -99,6 +103,7 @@ MIDDLEWARE = [
     "apps.accounts.middleware.LastActivityMiddleware",
     "apps.addons.middleware.AddonMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
+    "apps.moderation.middleware.SuspensionMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 
@@ -120,6 +125,7 @@ TEMPLATES = [
                 "apps.notifications.context_processors.notification_bell",
                 "apps.donations.context_processors.donations",
                 "apps.reports.context_processors.open_reports",
+                "apps.moderation.context_processors.moderation",
             ],
         },
     },
@@ -130,7 +136,9 @@ ASGI_APPLICATION = "config.asgi.application"
 
 # Postgres in containers; falls back to SQLite for quick local runs and tests.
 DATABASES = {
-    "default": env.db("DATABASE_URL", default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}"),
+    "default": database_config(
+        env("DATABASE_URL", default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}"), debug=DEBUG,
+    ),
 }
 
 # The old IPB MySQL database, read by `manage.py import_ipb`. The importer
@@ -241,6 +249,10 @@ DIGEST_WEEKDAY = env.int("DIGEST_WEEKDAY", default=0)
 # Unread markers (apps/forums/unread.py): posts older than this many days
 # count as read for everyone, which keeps "Unread content" short and fast.
 UNREAD_DAYS = env.int("UNREAD_DAYS", default=30)
+
+# New-member post approval (apps/moderation/approval.py): a member's posts wait
+# for a moderator until this many have been approved. 0 turns it off.
+NEW_MEMBER_APPROVAL_POSTS = env.int("NEW_MEMBER_APPROVAL_POSTS", default=0)
 
 # Sign-up spam checks (apps/accounts/spam.py). Each can be turned off.
 # New accounts stay inactive until the emailed confirmation link is clicked.

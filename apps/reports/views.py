@@ -7,6 +7,8 @@ from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 
+from apps.forums import permissions
+
 from . import services
 from .forms import ReportForm
 from .models import Report, ReportEntry
@@ -15,7 +17,7 @@ from .models import Report, ReportEntry
 def moderators_only(view):
     @login_required
     def wrapper(request, *args, **kwargs):
-        if not request.user.is_forum_moderator:
+        if not permissions.moderates_any(request.user):
             raise PermissionDenied
         return view(request, *args, **kwargs)
 
@@ -77,8 +79,9 @@ def queue(request):
     status = request.GET.get("status", Report.OPEN)
     if status not in (Report.OPEN, Report.CLOSED):
         status = Report.OPEN
+    visible = services.visible_reports(request.user)
     reports = (
-        Report.objects.filter(status=status)
+        visible.filter(status=status)
         .select_related("closed_by")
         .annotate(report_count=Count("entries", filter=Q(entries__kind=ReportEntry.REPORT)))
         .order_by("-updated_at", "-pk")
@@ -89,14 +92,14 @@ def queue(request):
         report.first_entry = report.entries.filter(kind=ReportEntry.REPORT).first()
     return render(request, "reports/queue.html", {
         "page": page, "status": status,
-        "open_total": Report.objects.filter(status=Report.OPEN).count(),
+        "open_total": visible.filter(status=Report.OPEN).count(),
     })
 
 
 @moderators_only
 def detail(request, pk):
     report = get_object_or_404(
-        Report.objects.select_related("post__topic__forum", "message__conversation", "chat_message"), pk=pk,
+        services.visible_reports(request.user).select_related("post__topic__forum", "message__conversation", "chat_message"), pk=pk,
     )
     if request.method == "POST":
         action = request.POST.get("action", "")
@@ -114,7 +117,7 @@ def detail(request, pk):
         if action == "reopen":
             return redirect(report)
         # On to the next open report, or back to the queue when there are none.
-        following = Report.objects.filter(status=Report.OPEN).first()
+        following = services.visible_reports(request.user).filter(status=Report.OPEN).first()
         return redirect(following or "reports:queue")
     return render(request, "reports/detail.html", {
         "report": report,

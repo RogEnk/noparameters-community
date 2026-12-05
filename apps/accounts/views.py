@@ -19,6 +19,8 @@ from apps.forums import permissions
 from apps.donations.supporters import supporter_ids
 
 from apps.forums.services import client_ip
+from apps.ignoring import services as ignoring
+from apps.ignoring.models import IgnoredMember
 from apps.pages import site_settings
 
 from . import confirmation, members, privacy, ranks
@@ -104,6 +106,9 @@ def profile(request, pk, slug=None):
     ranks.annotate([member])
     return render(request, "accounts/profile.html", {
         "member": member, "page": page,
+        "can_ignore": ignoring.can_ignore(request.user, member),
+        "is_ignored": request.user.is_authenticated
+        and IgnoredMember.objects.filter(owner=request.user, ignored=member).exists(),
         "sandbox_supporter": member.pk in supporter_ids([member.pk]) if member.show_supporter_badge else False,
     })
 

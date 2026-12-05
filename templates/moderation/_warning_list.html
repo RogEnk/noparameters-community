@@ -1,0 +1,30 @@
+<ul class="report-list box warning-list">
+  {% for w in warnings %}
+  <li class="warning-row{% if w.is_revoked %} lifted{% endif %}">
+    <div class="report-line">
+      <strong>{{ w.reason_text }}</strong>
+      {% if w.points %}<span class="badge{% if w.points_active %} lock{% endif %}" title="{% if w.points_active %}Counting{% else %}No longer counting{% endif %}">{{ w.points }} point{{ w.points|pluralize }}</span>{% endif %}
+      {% if w.is_revoked %}<span class="badge">Lifted</span>{% endif %}
+      {% if w.is_suspending %}<span class="badge lock">Suspended</span>{% endif %}
+    </div>
+    <div class="muted small">
+      {{ w.created_at|date:"M j, Y g:i A" }}{% if for_mods %} by {{ w.moderator_name|default:"(deleted member)" }}{% endif %}
+      {% if w.post %} · about <a href="{{ w.post.get_absolute_url }}">a post in {{ w.post.topic.title }}</a>{% endif %}
+      {% if w.points and w.expires_at %} · points {% if w.points_active %}expire{% else %}expired{% endif %} {{ w.expires_at|date:"M j, Y" }}{% elif w.points %} · points never expire{% endif %}
+      {% if w.suspended_until %} · suspended {% if w.suspension_indefinite %}until lifted{% else %}until {{ w.suspended_until|date:"M j, Y g:i A" }}{% endif %}{% endif %}
+      {% if w.moderate_until %} · posts approved until {{ w.moderate_until|date:"M j, Y" }}{% endif %}
+      {% if w.is_revoked %} · lifted {{ w.revoked_at|date:"M j, Y" }}{% if for_mods and w.revoked_by %} by {{ w.revoked_by.username }}{% endif %}{% endif %}
+      {% if for_mods %} · {% if w.acknowledged_at %}read {{ w.acknowledged_at|date:"M j" }}{% else %}not read yet{% endif %}{% endif %}
+    </div>
+    {% if w.note_member %}<div class="warning-note">{{ w.note_member|linebreaksbr }}</div>{% endif %}
+    {% if for_mods and w.note_mods %}<div class="warning-note mods-only"><span class="muted small">Moderators' note:</span> {{ w.note_mods|linebreaksbr }}</div>{% endif %}
+    {% if for_mods and w.can_lift %}
+    <form method="post" action="{% url 'moderation:lift' w.pk %}" class="inline">
+      {% csrf_token %}<button class="link" onclick="return confirm('Lift this warning? Its points, suspension and post checks stop now.')">Lift warning</button>
+    </form>
+    {% endif %}
+  </li>
+  {% empty %}
+  <li class="muted report-empty">No warnings. {% if not for_mods %}Keep it up!{% endif %}</li>
+  {% endfor %}
+</ul>

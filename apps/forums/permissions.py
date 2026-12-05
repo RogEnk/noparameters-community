@@ -51,3 +51,71 @@ def forums_where(user, action):
     return Forum.objects.filter(
         permissions__group__in=groups, **{f"permissions__can_{action}": True}
     ).distinct()
+
+
+# Moderators -------------------------------------------------------------------
+
+def moderated_forum_ids(user, warn=False):
+    """Ids of the forums ``user`` moderates as a forum moderator (apps/moderation).
+
+    With ``warn``, only those where they may also warn members. Members of a
+    moderator or admin group moderate every forum: check ``moderates()``
+    rather than this for a yes or no.
+    """
+    if user is None or not user.is_authenticated:
+        return frozenset()
+    attr = "_warn_forum_ids" if warn else "_moderated_forum_ids"
+    cached = getattr(user, attr, None)
+    if cached is not None:
+        return cached
+    from django.db.models import Q
+
+    from apps.moderation.models import ForumModerator
+
+    rows = ForumModerator.objects.filter(Q(user=user) | Q(group__in=[g.pk for g in user.member_groups()]))
+    if warn:
+        rows = rows.filter(can_warn=True)
+    rows = list(rows.values_list("forum_id", "include_subforums"))
+    ids = set()
+    if rows:
+        children = {}
+        if any(sub for _, sub in rows):
+            for pk, parent_id in Forum.objects.values_list("pk", "parent_id"):
+                children.setdefault(parent_id, []).append(pk)
+        for forum_id, include_subforums in rows:
+            todo = [forum_id]
+            while todo:
+                pk = todo.pop()
+                if pk not in ids:
+                    ids.add(pk)
+                    if include_subforums:
+                        todo.extend(children.get(pk, []))
+    setattr(user, attr, frozenset(ids))
+    return getattr(user, attr)
+
+
+def moderates(user, forum):
+    """True if ``user`` may use the moderator tools in ``forum``.
+
+    Superusers, admin groups and moderator groups moderate every forum; forum
+    moderators only the forums they were given.
+    """
+    if user is None or not user.is_authenticated:
+        return False
+    if user.is_forum_moderator:
+        return True
+    forum_id = getattr(forum, "pk", forum)
+    return forum_id is not None and forum_id in moderated_forum_ids(user)
+
+
+def moderates_any(user):
+    """True for global moderators and for anyone who moderates at least one forum."""
+    return bool(user is not None and user.is_authenticated
+                and (user.is_forum_moderator or moderated_forum_ids(user)))
+
+
+def moderated_forums(user):
+    """Queryset of forums ``user`` moderates."""
+    if user is not None and user.is_authenticated and user.is_forum_moderator:
+        return Forum.objects.all()
+    return Forum.objects.filter(pk__in=moderated_forum_ids(user))

@@ -32,7 +32,9 @@ CREATE TABLE ibf_core_voters (vid INTEGER, ip_address TEXT, vote_date INTEGER, m
     member_choices TEXT, poll INTEGER);
 CREATE TABLE ibf_forums_posts (pid INTEGER, topic_id INTEGER, author_id INTEGER, author_name TEXT,
     post TEXT, post_date INTEGER, edit_time INTEGER, edit_name TEXT, ip_address TEXT,
-    new_topic INTEGER, queued INTEGER);
+    new_topic INTEGER, queued INTEGER, post_edit_reason TEXT);
+CREATE TABLE ibf_core_edit_history (id INTEGER, class TEXT, content_id INTEGER, member INTEGER,
+    time INTEGER, old TEXT, new TEXT, public INTEGER, reason TEXT);
 CREATE TABLE ibf_core_attachments (attach_id INTEGER, attach_location TEXT, attach_file TEXT,
     attach_member_id INTEGER, attach_filesize INTEGER, attach_is_image INTEGER,
     attach_date INTEGER, attach_hits INTEGER);
@@ -82,6 +84,15 @@ CREATE TABLE ibf_core_follow (follow_id TEXT, follow_app TEXT, follow_area TEXT,
 CREATE TABLE ibf_core_notification_defaults (notification_key TEXT, "default" TEXT, disabled TEXT,
     editable TEXT);
 CREATE TABLE ibf_core_notification_preferences (member_id INTEGER, notification_key TEXT, preference TEXT);
+CREATE TABLE ibf_core_ignored_users (ignore_id INTEGER, ignore_owner_id INTEGER, ignore_ignore_id INTEGER,
+    ignore_messages INTEGER, ignore_topics INTEGER, ignore_signatures INTEGER, ignore_mentions INTEGER);
+CREATE TABLE ibf_core_moderators (id INTEGER, type TEXT, perms TEXT, updated INTEGER);
+CREATE TABLE ibf_core_members_warn_reasons (wr_id INTEGER, wr_points INTEGER, wr_remove INTEGER,
+    wr_remove_unit TEXT, wr_order INTEGER);
+CREATE TABLE ibf_core_members_warn_logs (wl_id INTEGER, wl_member INTEGER, wl_moderator INTEGER,
+    wl_date INTEGER, wl_reason INTEGER, wl_points INTEGER, wl_note_member TEXT, wl_note_mods TEXT,
+    wl_mq TEXT, wl_rpa TEXT, wl_suspend TEXT, wl_acknowledged INTEGER, wl_content_app TEXT,
+    wl_content_id1 INTEGER, wl_content_id2 INTEGER, wl_expire_date INTEGER);
 """
 
 T = 1_600_000_000  # a fixed unix time
@@ -197,6 +208,22 @@ def build(bcrypt_hash):
                post_date=T + pid, edit_time=0, edit_name="", ip_address="10.0.0.1" if pid != 101 else "junk",
                new_topic=first, queued=queued)
 
+    # Post 101 was edited twice in IPB. Edits of other content, of posts that
+    # weren't imported, or with no earlier text, are skipped.
+    db.execute("UPDATE ibf_forums_posts SET edit_time = ?, edit_name = 'Alice', post_edit_reason = 'typo' "
+               "WHERE pid = 101", (T + 300,))
+    post_class = "IPS\\forums\\Topic\\Post"
+    edits = [
+        (1, post_class, 101, 2, T + 200, "<p>first try</p>", "<p>second try</p>", ""),
+        (2, post_class, 101, 2, T + 300, "<p>second try</p>", "<p>now</p>", "typo"),
+        (3, post_class, 105, 2, T + 300, "<p>orphan before</p>", "<p>orphan</p>", ""),
+        (4, post_class, 100, 1, T + 300, "", "<p>x</p>", ""),
+        (5, "IPS\\core\\Statuses\\Status", 101, 2, T + 300, "<p>status</p>", "<p>s</p>", ""),
+    ]
+    for eid, cls, content_id, member, when, old, new, reason in edits:
+        insert(db, "core_edit_history", **{"id": eid, "class": cls, "content_id": content_id, "member": member,
+                                           "time": when, "old": old, "new": new, "public": 1, "reason": reason})
+
     insert(db, "core_attachments", attach_id=500, attach_location="monthly_2020_01/file.zip",
            attach_file="file.zip", attach_member_id=2, attach_filesize=1234, attach_is_image=0,
            attach_date=T, attach_hits=3)
@@ -302,6 +329,13 @@ def build(bcrypt_hash):
     for i, (app, area, rel, member, freq) in enumerate(follows, 1):
         insert(db, "core_follow", follow_id=f"f{i}", follow_app=app, follow_area=area, follow_rel_id=rel,
                follow_member_id=member, follow_added=T + i, follow_notify_freq=freq)
+    # Ignored members (owner, ignored, messages, topics, signatures, mentions):
+    # 77 isn't a member, and a row that hides nothing is left out.
+    ignores = [(2, 3, 1, 1, 0, 1), (3, 2, 0, 0, 1, 0), (2, 77, 1, 1, 1, 1), (1, 3, 0, 0, 0, 0)]
+    for i, (owner, ignored, messages, topics, signatures, mentions) in enumerate(ignores, 1):
+        insert(db, "core_ignored_users", ignore_id=i, ignore_owner_id=owner, ignore_ignore_id=ignored,
+               ignore_messages=messages, ignore_topics=topics, ignore_signatures=signatures,
+               ignore_mentions=mentions)
     # New private message emails: on by default; member 2 turned them off,
     # member 1 only turned off another notification, 77 isn't a member.
     insert(db, "core_notification_defaults", notification_key="new_private_message",
@@ -317,5 +351,27 @@ def build(bcrypt_hash):
     for i, (member, app, key, reset, read) in enumerate(markers, 1):
         insert(db, "core_item_markers", item_key=f"k{i}", item_member_id=member, item_app=app,
                item_app_key_1=key, item_global_reset=reset, item_read_array=read)
+    # Moderators: Alice moderates Chit Chat (and a forum that's gone); the VIP
+    # group moderates everything; the Moderators group already moderates all.
+    insert(db, "core_moderators", id=2, type="m", perms=json.dumps({"forums": [2, 99], "mod_can_warn": False}),
+           updated=T)
+    insert(db, "core_moderators", id=7, type="g", perms="*", updated=T)
+    insert(db, "core_moderators", id=6, type="g", perms="*", updated=T)
+    insert(db, "core_moderators", id=77, type="m", perms="*", updated=T)
+    # Warnings: a reason named in the language table, and two warnings for Bob,
+    # one over post 101 with a 3-day suspension and post checks for a week.
+    insert(db, "core_sys_lang_words", lang_id=1, word_key="core_warn_reason_1", word_default="Spamming",
+           word_custom="")
+    insert(db, "core_members_warn_reasons", wr_id=1, wr_points=3, wr_remove=48, wr_remove_unit="h", wr_order=1)
+    insert(db, "core_members_warn_logs", wl_id=1, wl_member=3, wl_moderator=1, wl_date=T, wl_reason=1,
+           wl_points=3, wl_note_member="<p>Stop &amp; think</p>", wl_note_mods="<p>bot?</p>", wl_mq="P7D",
+           wl_rpa=None, wl_suspend="P3D", wl_acknowledged=0, wl_content_app="forums", wl_content_id1=10,
+           wl_content_id2=101, wl_expire_date=T + 86400)
+    insert(db, "core_members_warn_logs", wl_id=2, wl_member=3, wl_moderator=1, wl_date=T + 10, wl_reason=0,
+           wl_points=1, wl_note_member="", wl_note_mods="", wl_mq=None, wl_rpa=None, wl_suspend="-1",
+           wl_acknowledged=1, wl_content_app="", wl_content_id1=0, wl_content_id2=0, wl_expire_date=-1)
+    insert(db, "core_members_warn_logs", wl_id=3, wl_member=77, wl_moderator=1, wl_date=T, wl_reason=1,
+           wl_points=1, wl_note_member="", wl_note_mods="", wl_mq=None, wl_rpa=None, wl_suspend=None,
+           wl_acknowledged=1, wl_content_app="", wl_content_id1=0, wl_content_id2=0, wl_expire_date=-1)
     db.commit()
     return Source(db, prefix="ibf_", placeholder="?")

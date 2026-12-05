@@ -78,6 +78,11 @@ class ChatConsumer(AsyncWebsocketConsumer):
     def may_post(self, user):
         if user is None or not user.is_authenticated:
             return False
+        from apps.moderation.penalties import suspended_until
+
+        user._suspended_until = False  # look again: a suspension may start while the chatbox is open
+        if not user.is_staff and suspended_until(user):
+            return False
         return user.is_superuser or user.in_any_group(can_use_chat=True)
 
     @database_sync_to_async

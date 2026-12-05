@@ -2,6 +2,7 @@
 {% load media_tags %}
 
 {% block title %}{{ forum.name }}{% endblock %}
+{% block head %}{% if has_feed %}<link rel="alternate" type="application/rss+xml" title="{{ forum.name }}" href="{% url 'forums:forum_feed' forum.pk %}">{% endif %}{% endblock %}
 
 {% block content %}
 <nav class="crumbs"><a href="{% url 'forums:index' %}">Forums</a>{% if forum.parent %} <span>›</span> <a href="{{ forum.parent.get_absolute_url }}">{{ forum.parent.name }}</a>{% endif %}</nav>
@@ -11,6 +12,7 @@
     {% if forum.description %}<p class="muted">{{ forum.description|striptags }}</p>{% endif %}
   </div>
   <div class="topic-actions">
+    {% if has_feed %}{% url 'forums:forum_feed' forum.pk as feed_url %}{% include "forums/_feed_link.html" with url=feed_url %}{% endif %}
     {% if can_mark_read %}{% include "forums/_unread_actions.html" %}{% endif %}
     {% if can_start %}<a class="button primary" href="{% url 'forums:new_topic' forum.pk %}">Start new topic</a>{% endif %}
   </div>

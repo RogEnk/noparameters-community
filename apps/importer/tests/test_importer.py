@@ -1,10 +1,14 @@
+from unittest import mock
+
 import bcrypt
+
 from django.contrib.auth.models import AnonymousUser
+from django.db import connection
 from django.test import TestCase, override_settings
 
 from apps.accounts.models import MemberGroup, User
 from apps.forums import permissions
-from apps.forums.models import Attachment, Forum, Post, PostReaction, Reaction, Topic
+from apps.forums.models import Attachment, Forum, Post, PostReaction, PostRevision, Reaction, Topic
 from apps.importer.content import rewrite_html
 from apps.importer.importer import Importer
 from apps.messaging.models import Conversation, Message
@@ -23,6 +27,16 @@ class ImporterTests(TestCase):
             self.source, log=lambda *_: None, batch_size=2, old_urls=["https://old.example.com"]
         )
         self.importer.run()
+
+    def test_mysql_upserts_do_not_specify_a_conflict_target(self):
+        obj = MemberGroup(ipb_id=99, name="Imported")
+        with (
+            mock.patch.object(connection.features, "supports_update_conflicts_with_target", False),
+            mock.patch.object(MemberGroup.objects, "bulk_create") as bulk_create,
+        ):
+            self.importer.upsert(MemberGroup, [obj], ["ipb_id"], ["name"])
+
+        self.assertIsNone(bulk_create.call_args.kwargs["unique_fields"])
 
     def test_reactions(self):
         kinds = {r.ipb_id: r for r in Reaction.objects.filter(ipb_id__isnull=False)}
@@ -73,6 +87,15 @@ class ImporterTests(TestCase):
         self.importer.run(["follows"])
         self.assertEqual(TopicSubscription.objects.count(), 3)
         self.assertEqual(TopicSubscription.objects.get(topic_id=11).frequency, "weekly")
+
+    def test_ignored_members(self):
+        from apps.ignoring.models import IgnoredMember
+
+        rows = sorted(IgnoredMember.objects.values_list(
+            "owner__ipb_id", "ignored__ipb_id", "posts", "signatures", "messages", "chat", "mentions"))
+        self.assertEqual(rows, [(2, 3, True, False, True, True, True), (3, 2, False, True, False, False, False)])
+        self.importer.run(["ignored"])  # re-running doesn't duplicate anything
+        self.assertEqual(IgnoredMember.objects.count(), 2)
 
     def test_motd_quotes_from_laugh_reactions(self):
         quotes = {q.post_id: q for q in MotdQuote.objects.all()}
@@ -154,6 +177,17 @@ class ImporterTests(TestCase):
         self.assertIn(" /forum/2-chit-chat/", second.content)
         self.assertIsNone(second.ip_address)
         self.assertEqual(second.author.username, "Alice")
+
+    def test_edit_history(self):
+        post = Post.objects.get(pk=101)
+        self.assertEqual((post.edited_by_name, post.edit_reason), ("Alice", "typo"))
+        revisions = list(post.revisions.all())
+        self.assertEqual([r.content for r in revisions], ["<p>first try</p>", "<p>second try</p>"])
+        self.assertEqual([r.reason for r in revisions], ["", "typo"])
+        self.assertEqual(revisions[0].edited_by.username, "Alice")
+        self.assertEqual(PostRevision.objects.count(), 2)  # orphan, empty and non-post edits skipped
+        self.importer.run(["edits"])
+        self.assertEqual(PostRevision.objects.count(), 2)
 
     def test_attachments(self):
         attachment = Attachment.objects.get(ipb_id=500)
@@ -400,6 +434,58 @@ class ImporterTests(TestCase):
         response = self.client.get("/topic/10-welcome/?do=findComment&comment=101")
         self.assertRedirects(response, "/topic/10-welcome/?page=1#post-101", fetch_redirect_response=False)
 
+    def test_moderators_and_warnings(self):
+        from datetime import UTC, datetime, timedelta
+
+        from apps.moderation.models import ForumModerator, Warning, WarningReason
+
+        rows = sorted((m.forum_id, m.user.ipb_id if m.user else None, m.group.ipb_id if m.group else None,
+                       m.include_subforums, m.can_warn) for m in ForumModerator.objects.all())
+        # Alice: Chit Chat only, no warning rights. VIP group: everything from the top.
+        self.assertEqual(rows, [(1, None, 7, True, True), (2, 2, None, False, False)])
+        alice = User.objects.get(ipb_id=2)
+        self.assertTrue(permissions.moderates(alice, Forum.objects.get(pk=2)))
+        self.assertTrue(permissions.moderates(alice, Forum.objects.get(pk=3)))  # through VIP
+
+        reason = WarningReason.objects.get(ipb_id=1)
+        self.assertEqual((reason.name, reason.points, reason.points_expire_days), ("Spamming", 3, 2))
+        first, second = Warning.objects.get(ipb_id=1), Warning.objects.get(ipb_id=2)
+        start = datetime.fromtimestamp(ipb_fixture.T, tz=UTC)
+        self.assertEqual((first.member.ipb_id, first.moderator.ipb_id, first.reason, first.reason_text),
+                         (3, 1, reason, "Spamming"))
+        self.assertEqual((first.note_member, first.note_mods, first.post_id), ("Stop & think", "bot?", 101))
+        self.assertEqual(first.suspended_until, start + timedelta(days=3))
+        self.assertEqual(first.moderate_until, start + timedelta(days=7))
+        self.assertIsNotNone(first.acknowledged_at)
+        self.assertEqual((second.reason_text, second.expires_at, second.post_id), ("Warning", None, None))
+        self.assertTrue(second.suspension_indefinite)
+        self.assertEqual(Warning.objects.filter(ipb_id__isnull=False).count(), 2)  # member 77 isn't here
+        self.importer.run(["moderation"])
+        self.assertEqual(ForumModerator.objects.count(), 2)
+        self.assertEqual(Warning.objects.count(), 2)
+
+    def test_current_suspension_becomes_a_warning(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from apps.moderation import penalties
+
+        until = int((timezone.now() + timedelta(days=5)).timestamp())
+        self.source.connection.execute("UPDATE ibf_core_members SET temp_ban = ? WHERE member_id = 2", (until,))
+        self.importer.run(["members"])
+        self.assertFalse(User.objects.get(ipb_id=2).is_active)
+        self.importer.run(["moderation"])
+        self.importer.run(["moderation"])
+        alice = User.objects.get(ipb_id=2)
+        self.assertTrue(alice.is_active)
+        self.assertEqual(int(penalties.suspended_until(alice).timestamp()), until)
+        self.assertEqual(alice.warnings.count(), 1)
+        # An expired suspension leaves the account active.
+        self.source.connection.execute("UPDATE ibf_core_members SET temp_ban = 1000 WHERE member_id = 2")
+        self.importer.run(["members"])
+        self.assertTrue(User.objects.get(ipb_id=2).is_active)
+
 
 class RewriteTests(TestCase):
     def test_empty(self):
@@ -485,3 +571,4 @@ CREATE TABLE ibf_donate_users (id INTEGER, member_id INTEGER, member_name TEXT, 
         self.assertIsNone(payments["9AN33333333333333"].user)  # anonymous
         self.importer.run(["donations"])
         self.assertEqual(Payment.objects.count(), 3)
+

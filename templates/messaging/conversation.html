@@ -29,7 +29,8 @@
 {% endif %}
 {% include "forums/_pagination.html" %}
 {% for message in page %}
-<article class="post" id="message-{{ message.pk }}">
+{% if message.ignored %}<div class="ignored-stub" data-ignored-stub="message-{{ message.pk }}">You're ignoring <strong>{{ message.author.username }}</strong>. <button type="button" class="link" data-show-ignored="message-{{ message.pk }}">Show this message anyway</button></div>{% endif %}
+<article class="post" id="message-{{ message.pk }}"{% if message.ignored %} hidden data-ignored{% endif %}>
   <aside class="post-author">
     {% if message.author %}
       {% avatar message.author %}
@@ -46,11 +47,11 @@
 {% endfor %}
 <section class="reply-box">
   <h2>Reply</h2>
-  <form method="post" class="stacked">
+  <form method="post" class="stacked" data-draft="{{ user.pk }}"{% if form.is_bound %} data-draft-bound{% endif %}>
     {% csrf_token %}
     {{ form.content.errors }}{{ form.content }}
     <button type="submit" class="button primary">Send</button>
   </form>
 </section>
 {% endblock %}
-{% block scripts %}{% include "forums/_editor.html" %}{% if add_form %}<script src="{% static 'js/member-lookup.js' %}"></script>{% endif %}{% endblock %}
+{% block scripts %}<script src="{% static 'js/ignore.js' %}"></script>{% include "forums/_editor.html" %}{% if add_form %}<script src="{% static 'js/member-lookup.js' %}"></script>{% endif %}{% endblock %}

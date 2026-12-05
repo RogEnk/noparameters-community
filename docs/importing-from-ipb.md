@@ -10,14 +10,17 @@ links. Skip this page if you're starting a new forum.
 | From IPB | In Djangora |
 | --- | --- |
 | Member groups | Groups with their names, admin and moderator flags |
-| Members | Accounts with passwords, primary and secondary groups, titles, signatures, avatars, bans, birthdays and the IPB About Me profile field when present |
+| Members | Accounts with passwords, primary and secondary groups, titles, signatures, avatars, bans (a suspension until a date becomes a suspension here, see Moderation), birthdays and the IPB About Me profile field when present |
 | Forums and categories | The same tree, with each group's forum permissions |
 | Topics and posts | Pinned, locked and hidden states, quotes, attachments, embedded images and emoticons |
+| Post edits | The "Edited" note with its reason, and earlier versions from IPB's edit log (only kept when IPB's "Log edits" setting was on, and IPB may have pruned old entries) |
 | Polls | Each topic's poll with its questions, choices and votes (votes by members who weren't imported still count in the totals) |
 | Private messages | Conversations and their participants |
 | Reactions | Reactions on posts and their reputation values (old "+1" reputation becomes Like, "-1" a negative reaction such as Dislike) |
 | Topic follows | Follows with each member's email frequency, and who turned off new message emails |
+| Ignored members | Who ignores whom, and whether their posts, signatures, messages and mentions were hidden (the chatbox follows the posts choice) |
 | Read markers | Which topics each member has read, so their unread content carries over (only markers inside the unread window) |
+| Moderation | Forum moderators (members and groups, per forum), warning reasons, warnings with their points, suspensions and post checks, and current suspensions (`temp_ban`). Imported warnings count as already read |
 | Calendar | Events and members' birthdays |
 | Emoticons | The chatbox smiley set (swap them for Noto Emoji afterwards if you like) |
 | Pages add-on | Page content, used for the welcome page |
@@ -80,8 +83,8 @@ copied are skipped.
 The steps, in order:
 
 ```
-groups members forums topics posts polls attachments messages pages
-gallery downloads emoticons events reactions motd follows reads files recount
+groups members forums topics posts edits polls attachments messages pages
+gallery downloads emoticons events reactions motd follows ignored reads donations files recount
 ```
 
 Run any of them on their own, for example only `reactions` or `files`.

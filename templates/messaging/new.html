@@ -4,7 +4,7 @@
 {% block content %}
 <p class="crumbs"><a href="{% url 'messaging:inbox' %}">Messages</a></p>
 <h1>New message</h1>
-<form method="post" class="stacked">
+<form method="post" class="stacked" data-draft="{{ user.pk }}"{% if form.is_bound %} data-draft-bound{% endif %}>
   {% csrf_token %}
   {{ form.as_div }}
   <button type="submit" class="button primary">Send</button>

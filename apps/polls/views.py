@@ -16,7 +16,7 @@ def topic_for(request, pk):
     topic = get_object_or_404(Topic.objects.select_related("forum"), pk=pk)
     if not permissions.can(request.user, "read", topic.forum):
         raise Http404
-    if topic.is_hidden and not request.user.is_forum_moderator:
+    if topic.is_hidden and not permissions.moderates(request.user, topic.forum):
         raise Http404
     return topic
 

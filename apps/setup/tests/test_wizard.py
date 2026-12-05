@@ -13,6 +13,7 @@ from apps.accounts.models import User
 from apps.pages.models import SiteSettings
 from apps.setup import envfile, keyfile, state, views
 from apps.setup.forms import SettingsForm
+from config.database import database_config
 
 SETUP_MODE = {
     "SETUP_MODE": True,
@@ -130,6 +131,27 @@ class ChecksTests(TestCase):
         ok, message = checks.database("postgres://u:p@127.0.0.1:1/none")
         self.assertFalse(ok)
         self.assertIn("Couldn't connect", message)
+
+    def test_database_url_configurations(self):
+        postgres = database_config("postgres://u:p@db/forum", debug=True)
+        self.assertEqual(postgres["ENGINE"], "django.db.backends.postgresql")
+
+        mysql = database_config("mysql://u:p@db:3306/forum", debug=True)
+        self.assertEqual(mysql["ENGINE"], "django.db.backends.mysql")
+        self.assertEqual(mysql["OPTIONS"]["charset"], "utf8mb4")
+        self.assertEqual(mysql["OPTIONS"]["connect_timeout"], 5)
+
+        mariadb = database_config("mariadb://u:p@db/forum", debug=True)
+        self.assertEqual(mariadb["ENGINE"], "django.db.backends.mysql")
+        self.assertEqual(mariadb["OPTIONS"]["charset"], "utf8mb4")
+
+        sqlite = database_config("sqlite:///:memory:", debug=True)
+        self.assertEqual(sqlite["ENGINE"], "django.db.backends.sqlite3")
+
+    def test_production_sqlite_warns_without_raising(self):
+        with self.assertWarnsRegex(RuntimeWarning, "SQLite is intended for development only"):
+            config = database_config("sqlite:///:memory:", debug=False)
+        self.assertEqual(config["ENGINE"], "django.db.backends.sqlite3")
 
     def test_mail_check_reports_refused_connection(self):
         from apps.setup import checks

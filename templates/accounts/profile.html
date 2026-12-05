@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load forum_tags media_tags %}
+{% load forum_tags media_tags moderation_tags %}
 {% block title %}{{ member.username }}{% endblock %}
 {% block content %}
 <section class="profile-head">
@@ -17,8 +17,14 @@
       Joined {{ member.date_joined|date:"M j, Y" }} · {{ member.post_count }} post{{ member.post_count|pluralize }}
       {% if member.last_activity %} · Last seen {{ member.last_activity|timesince }} ago{% endif %}
     </p>
-    {% if user.is_authenticated and user != member and user.can_use_messages and member.can_use_messages %}<p><a class="button" href="{% url 'messaging:new' %}?to={{ member.pk }}">Send a message</a></p>{% endif %}
-    {% if user == member %}<p><a href="{% url 'accounts:edit_profile' %}">Edit profile</a> · <a href="{% url 'accounts:password_change' %}">Change password</a> · <a href="{% url 'accounts:passkeys' %}">Passkeys</a> · <a href="{% url 'forums:followed' %}">Followed topics</a> · <a href="{% url 'accounts:delete_account' %}">Delete account</a></p>{% endif %}
+    {% if user.is_authenticated and user != member %}<div class="profile-buttons">
+      {% if user.can_use_messages and member.can_use_messages %}<a class="button" href="{% url 'messaging:new' %}?to={{ member.pk }}">Send a message</a>{% endif %}
+      {% if is_ignored %}<form method="post" action="{% url 'ignoring:stop' member.pk %}" class="inline">{% csrf_token %}<input type="hidden" name="next" value="{{ request.path }}"><button type="submit" class="button" title="You're ignoring {{ member.username }}">Stop ignoring</button></form>
+      <a href="{% url 'ignoring:list' %}" class="muted">What's hidden?</a>
+      {% elif can_ignore %}<form method="post" action="{% url 'ignoring:ignore_member' member.pk %}" class="inline">{% csrf_token %}<input type="hidden" name="next" value="{{ request.path }}"><button type="submit" class="button" title="Fold away their posts, messages and chatbox lines, and stop their @mentions popping up for you">Ignore</button></form>{% endif %}
+    </div>{% endif %}
+    {% warning_panel member %}
+    {% if user == member %}<p><a href="{% url 'accounts:edit_profile' %}">Edit profile</a> · <a href="{% url 'accounts:password_change' %}">Change password</a> · <a href="{% url 'accounts:passkeys' %}">Passkeys</a> · <a href="{% url 'forums:followed' %}">Followed topics</a> · <a href="{% url 'ignoring:list' %}">Ignored members</a> · <a href="{% url 'moderation:my_warnings' %}">Warnings</a> · <a href="{% url 'accounts:delete_account' %}">Delete account</a></p>{% endif %}
   </div>
 </section>
 {% if member.about_me %}<section class="box about-me" id="about">
@@ -26,7 +32,7 @@
   <div class="post-body padded">{{ member.about_me|clean_html }}</div>
 </section>{% endif %}
 {% if member.signature %}<div class="signature">{{ member.signature|clean_signature }}</div>{% endif %}
-<h2>Recent posts</h2>
+<h2>Recent posts <a class="small-link" href="{% url 'forums:search' %}?author={{ member.username|urlencode }}">Search all posts</a></h2>
 {% for post in page %}
 <article class="post compact">
   <header><a href="{{ post.get_absolute_url }}">{{ post.topic.title }}</a> <span class="muted">{{ post.created_at|date:"M j, Y g:i A" }}</span></header>

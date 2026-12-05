@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% load forum_tags %}
+
+{% block title %}Edit history · {{ topic.title }}{% endblock %}
+
+{% block content %}
+<p class="crumbs"><a href="{% url 'forums:index' %}">Forums</a> › <a href="{{ forum.get_absolute_url }}">{{ forum.name }}</a> › <a href="{{ topic.get_absolute_url }}">{{ topic.title }}</a></p>
+<h1>Edit history</h1>
+<p class="muted">Post by {{ post.author_name|default:"Guest" }} on {{ post.created_at|date:"F j, Y \a\t g:i A" }} · <a href="{{ post.get_absolute_url }}">Back to the post</a></p>
+<p class="muted version-legend">Only the author and moderators can see this page. Changes are compared as plain text: <ins>added</ins>, <del>removed</del>.</p>
+
+{% for version in versions %}
+<section class="box version" id="version-{{ version.number }}">
+  <header class="version-head">
+    <h2>
+      {% if version.is_current %}Current version{% elif version.is_original %}Original post{% else %}Version {{ version.number }}{% endif %}
+      <span class="muted">· {% if version.is_original %}posted{% else %}saved{% endif %} <time datetime="{{ version.saved_at|date:'c' }}">{{ version.saved_at|date:"M j, Y g:i A" }}</time>{% if version.saved_by %} by {{ version.saved_by }}{% endif %}</span>
+    </h2>
+    {% if version.revision and not version.removed %}
+    <form method="post" action="{% url 'forums:revision_action' post.pk version.revision.pk %}">
+      {% csrf_token %}
+      {% if can_restore %}<button class="button" name="action" value="restore" title="Make this the post's text again. The current text stays in the history.">Restore this version</button>{% endif %}
+      {% if can_delete %}<button class="button" name="action" value="delete" onclick="return confirm('Remove the text of this version from the history for good?')" title="Remove this version, for example if it held personal details">Remove</button>{% endif %}
+    </form>
+    {% endif %}
+  </header>
+  <div class="version-body">
+    {% if version.reason %}<p class="version-reason"><strong>Reason:</strong> {{ version.reason }}</p>{% endif %}
+    {% if version.title_change %}<p class="version-reason"><strong>Title:</strong> <del>{{ version.title_change.0 }}</del> → <ins>{{ version.title_change.1 }}</ins></p>{% endif %}
+    {% if version.removed %}
+      <p class="muted">A moderator removed this version from the history.</p>
+    {% elif version.changes %}
+      <div class="version-changes">{{ version.changes }}</div>
+      <details>
+        <summary>Show this version as posted</summary>
+        <div class="post-body">{{ version.content|clean_html }}</div>
+      </details>
+    {% else %}
+      {% if forloop.last and not version.is_original and not version.is_current %}<p class="muted">The oldest saved version. Edits before it weren't kept.</p>{% endif %}
+      <div class="post-body">{{ version.content|clean_html }}</div>
+    {% endif %}
+  </div>
+</section>
+{% endfor %}
+{% endblock %}

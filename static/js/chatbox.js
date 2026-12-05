@@ -7,6 +7,9 @@
   let socket;
   let retryDelay = 1000;
   let canModerate = false;
+  // Members this visitor ignores in the chat: their lines are folded away.
+  const ignoredData = document.getElementById("chat-ignored");
+  const ignored = new Set(ignoredData ? JSON.parse(ignoredData.textContent) : []);
 
   // Emoticons: codes such as :) become pictures, and a picker inserts them.
   const emoticonData = document.getElementById("chat-emoticons");
@@ -148,10 +151,33 @@
       report.title = "Report this message to the moderators";
       item.append(report);
     }
+    if (message.user_id && ignored.has(message.user_id)) foldAway(item, message.username);
     // Newest at the top, under the message box, as on the old forum.
     log.prepend(item);
     while (log.children.length > 100) log.lastElementChild.remove();
     log.scrollTop = 0;
+  }
+
+  // A line from an ignored member: only "Message from X (ignored). Show anyway".
+  function foldAway(item, username) {
+    const parts = [...item.children];
+    parts.forEach((el) => { el.hidden = true; });
+    item.classList.add("chat-ignored");
+    const stub = document.createElement("span");
+    stub.className = "chat-ignored-stub muted";
+    const name = document.createElement("strong");
+    name.textContent = username;
+    const show = document.createElement("button");
+    show.type = "button";
+    show.className = "link";
+    show.textContent = "Show anyway";
+    show.addEventListener("click", () => {
+      parts.forEach((el) => { el.hidden = false; });
+      item.classList.remove("chat-ignored");
+      stub.remove();
+    });
+    stub.append("Message from ", name, " (ignored). ", show);
+    item.prepend(stub);
   }
 
   function connect() {

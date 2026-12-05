@@ -294,6 +294,7 @@
       textarea.quill = quill;
       if (textarea.value) quill.clipboard.dangerouslyPasteHTML(window.DjangoraQuoteHTML(textarea.value));
       if (window.DjangoraMentions) window.DjangoraMentions.attachQuill(quill);
+      if (window.DjangoraDrafts) window.DjangoraDrafts.attach(textarea, quill);
       textarea.form.addEventListener("submit", () => {
         const hasContent = quill.getText().trim() || quill.root.querySelector("img, blockquote");
         textarea.value = hasContent ? quill.root.innerHTML : "";

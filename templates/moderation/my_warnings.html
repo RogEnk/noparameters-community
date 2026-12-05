@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}My warnings{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>My warnings</h1>
+    <p class="muted">Warning points: <strong>{{ points }}</strong>{% if suspended_until %} · <span class="badge lock">Suspended{% if indefinite %} until a moderator lifts it{% else %} until {{ suspended_until|date:"M j, Y g:i A" }}{% endif %}</span>{% endif %}. Points drop off when they expire. If you think a warning is wrong, send a moderator a message.</p>
+  </div>
+</div>
+{% include "moderation/_warning_list.html" with for_mods=False %}
+{% endblock %}

@@ -7,6 +7,8 @@ from django.db import models
 from django.db.models import Exists, F, OuterRef, Q, Subquery, Sum, Value
 from django.db.models.functions import Coalesce
 
+from .constraints import SingletonPkConstraint
+
 
 class DonationAdministrator(models.Model):
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="donation_admin")
@@ -52,7 +54,7 @@ class DonationSettings(models.Model):
 
     class Meta:
         constraints = [
-            models.CheckConstraint(condition=Q(pk=1), name="donation_settings_singleton"),
+            SingletonPkConstraint(condition=Q(pk=1), name="donation_settings_singleton"),
         ]
 
 

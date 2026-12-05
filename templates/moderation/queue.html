@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% load forum_tags %}
+{% block title %}Posts waiting for approval{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Posts waiting for approval</h1>
+    <p class="muted">{% if approval_posts %}New members' first {{ approval_posts }} post{{ approval_posts|pluralize }} wait here{% else %}New-member approval is off (Site settings){% endif %}, and so do posts by members who were warned to have their posts checked. Nobody else sees them until you approve them.</p>
+  </div>
+  {% if page.object_list %}
+  <form method="post" class="inline">
+    {% csrf_token %}{% for pending in page %}<input type="hidden" name="pending" value="{{ pending.pk }}">{% endfor %}
+    <button class="button primary" name="action" value="approve_all">Approve all {{ page.object_list|length }} on this page</button>
+  </form>
+  {% endif %}
+</div>
+{% for pending in page %}{% with post=pending.post %}
+<article class="post compact approval-item" id="pending-{{ pending.pk }}">
+  <header class="approval-head">
+    <span>
+      <span class="badge">{% if post.is_first_post %}New topic{% else %}Reply{% endif %}</span>
+      {% if post.author %}<a href="{{ post.author.get_absolute_url }}"><strong>{{ post.author.username }}</strong></a>{% else %}<strong>{{ post.author_name }}</strong>{% endif %}
+      in {% if post.is_first_post %}<strong>{{ post.topic.title }}</strong>{% else %}<a href="{{ post.topic.get_absolute_url }}">{{ post.topic.title }}</a>{% endif %}
+      <span class="muted">· {{ post.topic.forum.name }} · {{ post.created_at|date:"M j, Y g:i A" }}{% if post.author %} · {{ post.author.post_count }} approved post{{ post.author.post_count|pluralize }}{% endif %}</span>
+      {% if pending.why == 'warned' %}<span class="badge lock" title="A warning says their posts must be checked">Warned</span>{% endif %}
+    </span>
+    <form method="post" class="inline approval-buttons">
+      {% csrf_token %}<input type="hidden" name="pending" value="{{ pending.pk }}">
+      <button class="button primary small" name="action" value="approve">Approve</button>
+      <button class="button danger small" name="action" value="reject" onclick="return confirm('Delete this {% if post.is_first_post %}topic{% else %}post{% endif %}?')">Delete</button>
+      {% if post.author %}<a class="button small" href="{% url 'moderation:warn' post.author.pk %}?post={{ post.pk }}">Warn</a>{% endif %}
+    </form>
+  </header>
+  <div class="post-body">{{ post.content|clean_html }}</div>
+</article>
+{% endwith %}{% empty %}
+<p class="box muted report-empty">Nothing is waiting. All clear.</p>
+{% endfor %}
+{% include "forums/_pagination.html" %}
+{% endblock %}

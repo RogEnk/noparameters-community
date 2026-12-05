@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% load forum_tags %}
+{% block title %}Warn {{ member.username }}{% endblock %}
+{% block content %}
+<p class="crumbs"><a href="{{ member.get_absolute_url }}">{{ member.username }}</a> <span>›</span> <a href="{% url 'moderation:member_warnings' member.pk %}">Warnings</a></p>
+<div class="page-head">
+  <div>
+    <h1>Warn {{ member.username }}</h1>
+    <p class="muted">Warning points now: <strong>{{ points }}</strong>{% if suspended_until %} · <span class="badge lock">Suspended until {{ suspended_until|date:"M j, Y" }}</span>{% endif %}{% if recent %} · last warned {{ recent.0.created_at|date:"M j, Y" }} ({{ recent.0.reason_text }}){% endif %}</p>
+  </div>
+</div>
+{% if post %}
+<section class="box report-box">
+  <h2 class="box-title">About this post in {{ post.topic.title }}</h2>
+  <div class="post-body report-snapshot">{{ post.content|clean_html|truncatewords_html:80 }}</div>
+</section>
+{% endif %}
+<form method="post" class="stacked box warn-form" id="warn-form">
+  {% csrf_token %}
+  {% if post %}<input type="hidden" name="post" value="{{ post.pk }}">{% endif %}
+  {{ form.non_field_errors }}
+  {% for field in form %}
+  <div{% if field.name == 'suspend_days' or field.name == 'note_mods' %} class="warn-extra"{% endif %}>
+    {{ field.label_tag }}{{ field }}
+    {% if field.help_text %}<span class="helptext">{{ field.help_text }}</span>{% endif %}
+    {{ field.errors }}
+  </div>
+  {% endfor %}
+  <p class="muted">{{ member.username }} gets a notification and, if they get member emails, an email. The warning shows at the top of every page until they click "I understand".</p>
+  <button class="button primary">Warn {{ member.username }}</button>
+  <a href="{% if post %}{{ post.get_absolute_url }}{% else %}{{ member.get_absolute_url }}{% endif %}">Cancel</a>
+</form>
+<script type="application/json" id="warn-reasons">{
+{% for r in reasons %}"{{ r.pk }}": {"name": "{{ r.name|escapejs }}", "points": {{ r.points }}, "expire": {{ r.points_expire_days|default:"null" }}, "suspend": {{ r.suspend_days }}, "moderate": {{ r.moderate_days }}, "note": "{{ r.note_member|escapejs }}"}{% if not forloop.last %},{% endif %}
+{% endfor %}}</script>
+{% endblock %}
+{% block scripts %}{% load static %}<script src="{% static 'js/warn-form.js' %}"></script>{% endblock %}

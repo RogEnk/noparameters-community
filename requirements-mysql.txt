@@ -1,0 +1,5 @@
+# Optional Django database driver for MySQL 8.0.11+ / MariaDB 10.6.1+.
+# mysqlclient needs MySQL/MariaDB client development headers and libraries;
+# install this file only after those system dependencies are available.
+-r requirements.txt
+mysqlclient>=2.2,<3

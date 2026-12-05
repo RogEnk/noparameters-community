@@ -1,9 +1,12 @@
+from django.contrib.sitemaps import views as sitemap_views
 from django.urls import path, re_path
 from django.views.generic import RedirectView
 
 from apps.pages import views as pages_views
 
 from . import views
+from .feeds import ForumFeed, LatestTopicsFeed
+from .sitemaps import SITEMAPS
 
 app_name = "forums"
 
@@ -24,6 +27,8 @@ urlpatterns = [
     path("post/<int:pk>/", views.go_to_post, name="post"),
     path("post/<int:pk>/quote/", views.quote_post, name="quote_post"),
     path("post/<int:pk>/edit/", views.edit_post, name="edit_post"),
+    path("post/<int:pk>/history/", views.post_history, name="post_history"),
+    path("post/<int:pk>/history/<int:revision_pk>/", views.revision_action, name="revision_action"),
     path("forum/<int:pk>/upload/", views.upload, name="upload"),
     path("attachment/<int:pk>/", views.attachment_file, name="attachment"),
     # IPB's Pages homepage lived at /forums/index.html/; it's now the site root.
@@ -42,5 +47,15 @@ urlpatterns = [
     # Under the forum's address (not the site root) so the web server proxies it.
     path("motd/another/", pages_views.motd_another, name="motd_another"),
     path("search/", views.search, name="search"),
+    path("rss/", LatestTopicsFeed(), name="feed"),
+    path("forum/<int:pk>/rss/", ForumFeed(), name="forum_feed"),
+    path(
+        "sitemap.xml", sitemap_views.index,
+        {"sitemaps": SITEMAPS, "sitemap_url_name": "forums:sitemap_section"}, name="sitemap",
+    ),
+    path(
+        "sitemap-<section>.xml", sitemap_views.sitemap, {"sitemaps": SITEMAPS},
+        name="sitemap_section",
+    ),
     path("ipb/attachment/<int:ipb_id>/", views.ipb_attachment, name="ipb_attachment"),
 ]

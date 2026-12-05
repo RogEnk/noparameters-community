@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="{% static 'css/themes.css' %}">
   {% if THEME_FONTS %}<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?{{ THEME_FONTS }}&amp;display=swap">{% endif %}
+  <link rel="alternate" type="application/rss+xml" title="{{ SITE_NAME|default:'Forums' }}: latest topics" href="{% url 'forums:feed' %}">
   {% block head %}{% endblock %}
 </head>
 {% with section=request.resolver_match.namespace %}
@@ -34,10 +35,11 @@
             <div class="bell-menu" hidden></div>
           </div>
           {% if can_see_reports %}<a class="user-link" href="{% url 'reports:queue' %}" title="Reported content waiting for a moderator">Reports{% with n=open_report_count %}{% if n %} <span class="count">{{ n }}</span>{% endif %}{% endwith %}</a>{% endif %}
+          {% with n=approval_count %}{% if n %}<a class="user-link" href="{% url 'moderation:queue' %}" title="Posts waiting for a moderator's approval">Approval <span class="count">{{ n }}</span></a>{% endif %}{% endwith %}
           {% if user.is_staff %}<a class="user-link" href="{% url 'admin:index' %}">Admin</a>{% endif %}
           {% if user.is_active and user.is_staff and user.donation_admin.enabled %}<a class="button small" href="{% url 'donations:access' %}">Donation admin</a>{% endif %}
           <a class="user-link user-name" href="{{ user.get_absolute_url }}">{{ user.username }}</a>
-          <form method="post" action="{% url 'accounts:logout' %}" class="inline">
+          <form method="post" action="{% url 'accounts:logout' %}" class="inline" data-clear-drafts="{{ user.pk }}">
             {% csrf_token %}<button type="submit" class="user-link">Sign out</button>
           </form>
         {% else %}
@@ -75,6 +77,7 @@
     {% endif %}
   </header>
   <main class="wrap">
+    {% include "moderation/_banner.html" %}
     {% if messages %}
     <ul class="flash">{% for message in messages %}<li class="{{ message.tags }}">{{ message }}</li>{% endfor %}</ul>
     {% endif %}
@@ -109,6 +112,7 @@
   <script src="{% static 'js/notify.js' %}" data-ws-path="{% url 'forums:index' %}ws/notify/"></script>
   <script src="{% static 'js/bell.js' %}"></script>
   <script src="{% static 'js/report.js' %}" defer></script>{% endif %}
+  <script src="{% static 'js/drafts.js' %}" data-member="{{ user.pk|default:'' }}"></script>
   {% block scripts %}{% endblock %}
 </body>
 {% endwith %}

@@ -13,6 +13,7 @@ from django.views.decorators.csrf import csrf_exempt
 
 from apps.accounts.models import User
 from apps.forums.services import client_ip
+from apps.ignoring import services as ignoring
 from apps.notifications import services as bell
 
 from . import notifications, services
@@ -102,7 +103,7 @@ def conversation(request, pk):
     if adding and not can_add:
         raise PermissionDenied
     form = MessageForm(request.POST if request.method == "POST" and not adding else None)
-    add_form = AddMembersForm(request.POST if adding else None, conversation=convo) if can_add else None
+    add_form = AddMembersForm(request.POST if adding else None, conversation=convo, adder=request.user) if can_add else None
     if adding and add_form.is_valid():
         message = services.add_members(
             convo, request.user, add_form.cleaned_data["members"],
@@ -120,6 +121,9 @@ def conversation(request, pk):
     Participant.objects.filter(pk=participant.pk).update(last_read_at=timezone.now())
     bell.mark_read(request.user, key=notifications.bell_key(convo))
     others = convo.participants.exclude(pk=request.user.pk)
+    hidden = ignoring.ignored_ids(request.user, "messages")
+    for message in page:
+        message.ignored = message.author_id in hidden
     return render(
         request, "messaging/conversation.html",
         {"convo": convo, "page": page, "form": form, "others": others, "add_form": add_form},

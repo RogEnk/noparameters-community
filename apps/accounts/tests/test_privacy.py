@@ -10,7 +10,7 @@ from apps.accounts.admin import UserAdmin
 from apps.accounts.models import User
 from apps.accounts.privacy import FORMER_MEMBER, erase_member, prune_ip_addresses
 from apps.chat.models import ChatMessage
-from apps.forums.models import Forum, Post, Topic
+from apps.forums.models import Forum, Post, PostRevision, Topic
 from apps.messaging.models import Conversation, Message
 from apps.notifications.models import Notification
 
@@ -31,6 +31,17 @@ class EraseMemberTests(TestCase):
         self.note = Notification.objects.create(user=self.bob, kind="reply", actor=self.ann, text="replied to",
                                                 url="/")
         self.chat = ChatMessage.objects.create(user=self.ann, username="ann", content="hello all")
+
+    def test_edit_history_names_are_anonymised(self):
+        mine = PostRevision.objects.create(post=self.reply, content="<p>old</p>", edited_by=self.ann,
+                                           edited_by_name="ann")
+        imported = PostRevision.objects.create(post=self.reply, content="<p>older</p>", edited_by_name="ann")
+        erase_member(self.ann)
+        mine.refresh_from_db()
+        imported.refresh_from_db()
+        self.assertEqual((mine.edited_by_id, mine.edited_by_name), (None, FORMER_MEMBER))
+        self.assertEqual(imported.edited_by_name, FORMER_MEMBER)
+        self.assertEqual(mine.content, "<p>old</p>")
 
     def test_removes_account_name_copies_and_ips_but_keeps_content(self):
         erase_member(self.ann)

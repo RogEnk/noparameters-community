@@ -1,0 +1,6 @@
+{% if shown %}<p class="mod-panel muted">
+  <span title="Points from warnings that haven't expired or been lifted">Warning points: <strong>{{ points }}</strong></span>
+  {% if suspended_until %} · <span class="badge lock">Suspended{% if indefinite %} until lifted{% else %} until {{ suspended_until|date:"M j, Y g:i A" }}{% endif %}</span>{% endif %}
+  · <a href="{% url 'moderation:member_warnings' member.pk %}">Warnings ({{ count }})</a>
+  {% if can_warn %} · <a class="button small" href="{% url 'moderation:warn' member.pk %}">Warn {{ member.username }}</a>{% endif %}
+</p>{% endif %}

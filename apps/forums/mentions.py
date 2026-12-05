@@ -14,6 +14,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from apps.accounts.models import User
+from apps.ignoring.services import owners_ignoring
 from apps.notifications.services import notify
 
 from . import permissions
@@ -64,6 +65,7 @@ def notify_post(post):
         return
     ids = set(mentioned_ids(post.content)) - {post.author_id}
     ids -= set(Mention.objects.filter(post=post).values_list("user_id", flat=True))
+    ids -= owners_ignoring(post.author, "mentions", ids)
     if not ids:
         return
     for user in User.objects.filter(pk__in=ids, is_active=True):
@@ -84,8 +86,10 @@ def _bell(mention, by):
 def notify_chat(author, mentions):
     """Pop up for members mentioned in a chatbox line ([{"id", ...}] from find_mentions)."""
     url = reverse("forums:index") + "#chatbox"
-    for found in mentions[:MAX_PER_POST]:
-        if found["id"] == author.pk:
+    mentions = mentions[:MAX_PER_POST]
+    ignoring = owners_ignoring(author, "mentions", [found["id"] for found in mentions])
+    for found in mentions:
+        if found["id"] == author.pk or found["id"] in ignoring:
             continue
         mention = Mention.objects.create(
             user_id=found["id"], by=author, by_name=author.username, where="the chatbox", url=url,

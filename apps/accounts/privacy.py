@@ -10,6 +10,7 @@ with their content before deleting the account. What they wrote stays, under
 from datetime import timedelta
 
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 FORMER_MEMBER = "Former member"
@@ -67,12 +68,15 @@ def can_erase_self(user):
 @transaction.atomic
 def erase_member(user):
     """Delete ``user`` and the copies of their name and IP address kept with their content."""
-    from apps.forums.models import Post
+    from apps.forums.models import Post, PostRevision
 
     for model, user_field, name_field in _name_copies():
         model.objects.filter(**{user_field: user}).update(**{name_field: FORMER_MEMBER})
     # "Edited by" keeps only the name, with no link to the member.
     Post.objects.filter(edited_by_name=user.username).update(edited_by_name=FORMER_MEMBER)
+    PostRevision.objects.filter(Q(edited_by=user) | Q(edited_by_name=user.username)).update(
+        edited_by_name=FORMER_MEMBER
+    )
     for model, user_field, _ in _ip_fields():
         model.objects.filter(**{user_field: user}).exclude(ip_address=None).update(ip_address=None)
     avatar = user.avatar.name if user.avatar else ""

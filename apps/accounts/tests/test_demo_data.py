@@ -18,13 +18,16 @@ from apps.reports.models import Report
 
 class DemoDataTests(TestCase):
     def setUp(self):
+        from apps.pages import site_settings
+
+        site_settings.clear_cache()  # a cached settings row from an earlier test would hold demo posts
         self.media = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.media, ignore_errors=True)
 
     def test_fills_an_empty_forum(self):
         with override_settings(MEDIA_ROOT=self.media):
             call_command("demo_data", stdout=io.StringIO())
-        self.assertEqual(User.objects.count(), 8)
+        self.assertEqual(User.objects.count(), 9)  # with Contrail, a new member whose posts wait for approval
         self.assertTrue(User.objects.get(username="Bluebird").check_password("demo"))
         self.assertGreater(Topic.objects.count(), 5)
         self.assertGreater(Image.objects.count(), 10)
@@ -37,6 +40,12 @@ class DemoDataTests(TestCase):
         self.assertEqual(poll.voters.count(), 6)
         self.assertTrue(Post.objects.filter(content__contains="data-ipsquote-username").exists())
         self.assertEqual(Report.objects.filter(status=Report.OPEN).count(), 2)
+        # Moderation: two held posts, a warning and a forum moderator.
+        from apps.moderation.models import ForumModerator, PendingPost, Warning
+
+        self.assertEqual(PendingPost.objects.count(), 2)
+        self.assertEqual(Warning.objects.count(), 1)
+        self.assertTrue(ForumModerator.objects.filter(user__username="Pathfinder").exists())
 
     def test_expanded_demo_shows_local_gallery_media_and_video(self):
         with override_settings(MEDIA_ROOT=self.media):

@@ -9,6 +9,7 @@ import socket
 import ssl
 
 import environ
+from config.database import database_config
 
 
 def _short(exc):
@@ -20,7 +21,7 @@ def database(url):
     from django.db.utils import ConnectionHandler
 
     try:
-        config = environ.Env.db_url_config(url)
+        config = database_config(url, debug=True)
     except Exception as exc:  # noqa: BLE001 - shown to the person
         return False, f"That database address isn't valid: {_short(exc)}"
     if "postgresql" in config.get("ENGINE", ""):

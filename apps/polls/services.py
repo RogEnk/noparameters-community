@@ -18,7 +18,7 @@ def can_manage(user, topic):
     """The topic's starter (while it isn't locked) and moderators can add, edit or close its poll."""
     if not user.is_authenticated:
         return False
-    if user.is_forum_moderator:
+    if permissions.moderates(user, topic.forum_id):
         return True
     return topic.author_id == user.pk and not topic.is_locked and not topic.is_hidden
 
@@ -26,7 +26,7 @@ def can_manage(user, topic):
 def can_add(user, topic):
     """Starting a topic with a poll needs the right to start topics in that forum."""
     return can_manage(user, topic) and (
-        user.is_forum_moderator or permissions.can(user, "start_topics", topic.forum)
+        permissions.moderates(user, topic.forum_id) or permissions.can(user, "start_topics", topic.forum)
     )
 
 

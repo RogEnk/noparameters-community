@@ -2,7 +2,7 @@
 //
 //   python manage.py migrate && python manage.py demo_data
 //   python manage.py runserver            # in another terminal
-//   NODE_PATH=$(npm root -g) node docs/images/capture.js docs/images [core,themes,toast,member,mod,admin,donations,phone]
+//   NODE_PATH=$(npm root -g) node docs/images/capture.js docs/images [core,themes,toast,member,ignore,search,mod,moderation,admin,donations,phone]
 //
 // "donations" first needs `python manage.py shell < docs/images/donation_preview.py`
 // (made-up sandbox settings), and runs `manage.py donation_enroll Kestrel` itself
@@ -49,7 +49,7 @@ async function shot(p, name, url, opts = {}) {
 }
 (async () => {
   const b = await chromium.launch();
-  const vp = { viewport: { width: 1280, height: 860 }, deviceScaleFactor: 1 };
+  const vp = { viewport: { width: 1280, height: 860 }, deviceScaleFactor: +(process.env.DSF || 1) };
   const only = process.argv[3];
   const run = (n) => !only || only.split(',').includes(n);
 
@@ -129,17 +129,50 @@ async function shot(p, name, url, opts = {}) {
     await shot(p, 'passkeys', '/settings/passkeys/');
     // ranks-reputation.png and reputation-crown.png are put together by hand (see getting-started.md).
   }
+  if (run('search')) {
+    // Search with its filters open, topics sorted by replies; the RSS link on a forum.
+    await shot(p, 'search-filters', '/search/?q=flight&show=topics&sort=replies', { full: true });
+    await shot(p, 'forum-rss', '/forum/3-mission-planning/', { el: '.page-head' });
+  }
   if (run('mod')) {
     const m = await b.newContext(vp); const mp = await login(m, 'Nightjar');
     await shot(mp, 'downloads-queue', '/files/approval-queue/');
     await shot(mp, 'report-queue', '/reports/');
     await shot(mp, 'report-detail', '/reports/1/', { full: true });
     await shot(mp, 'poll-results', URLS['Next group flight: pick a night'], { el: '.box.poll' });
+    await shot(mp, 'edited-note', URLS['Saturday night flight: coastal patrol'], { el: '.post' });
+    await mp.goto(B + URLS['Saturday night flight: coastal patrol']);
+    await shot(mp, 'edit-history', await link(mp, '/history/'), { full: true });
     await shot(mp, 'split-posts', URLS['Saturday night flight: coastal patrol'], { before: async (q) => {
       const boxes = await q.$$('input[data-select-post]'); await boxes[1].check(); await boxes[2].check();
       await q.waitForTimeout(400);
     } });
     await m.close();
+  }
+  if (run('moderation')) {
+    // New-member approval, warnings and forum moderators (demo_data's Contrail, Corsair and Pathfinder).
+    const m = await b.newContext(vp); const mp = await login(m, 'Nightjar');
+    await shot(mp, 'approval-queue', '/moderation/approval/', { full: true });
+    await shot(mp, 'approval-in-topic', URLS['Favorite virtual airfields'], { before: async (q) => {
+      await q.evaluate(() => document.querySelector('.badge.lock').closest('article').scrollIntoView({ block: 'center' }));
+    } });
+    await mp.goto(B + URLS['Best budget joystick in 2026?']);
+    const warn = await mp.evaluate(() => [...document.querySelectorAll('article.post')]
+      .find((a) => a.querySelector('.author-name').textContent.trim() === 'Corsair')
+      .querySelector('a[href*="/moderation/warn/"]').getAttribute('href'));
+    await shot(mp, 'warn-member', warn, { full: true, before: async (q) => {
+      await q.selectOption('#id_reason', { label: 'Off topic or in the wrong place (1 point)' });
+      await q.selectOption('#id_suspend', '1');
+    } });
+    const member = warn.match(/warn\/(\d+)/)[1];
+    await shot(mp, 'member-warnings', `/moderation/member/${member}/warnings/`);
+    await m.close();
+    const c = await b.newContext(vp); const cp = await login(c, 'Corsair');
+    await shot(cp, 'warning-banner', '/', { clip: { x: 0, y: 0, width: 1280, height: 520 } });
+    await c.close();
+    const a = await b.newContext(vp); const ap = await login(a, 'Kestrel');
+    await shot(ap, 'admin-forum-moderators', '/admin/moderation/forummoderator/');
+    await a.close();
   }
   if (run('admin')) {
     const a = await b.newContext(vp); const ap = await login(a, 'Kestrel');
@@ -174,6 +207,22 @@ async function shot(p, name, url, opts = {}) {
     await shot(dp, 'donation-settings', '/donations/admin/settings/', { full: true });
     await shot(dp, 'donation-targets', '/donations/admin/campaigns/', { full: true });
     await d.close();
+  }
+  if (run('ignore')) {
+    // Ignore a member, then a reply draft brought back after reloading the page.
+    await p.goto(B + '/settings/ignored/');
+    await p.fill('#id_names', 'Wingnut');
+    await Promise.all([p.waitForNavigation(), p.click('button.primary:has-text("Ignore")')]);
+    await shot(p, 'ignored-members', null, { el: '.narrow' });
+    const topic = URLS['What got you into flying?'];
+    await p.goto(B + topic);
+    await p.click('#reply-form .ql-editor');
+    await p.keyboard.type('My uncle took me up in a glider when I was nine.');
+    await p.waitForTimeout(1500);
+    await shot(p, 'draft-restored', topic, { el: '#reply' });
+    await p.click('#reply-form .draft-status button');
+    await p.goto(B + '/settings/ignored/');
+    await Promise.all([p.waitForNavigation(), p.click('.ignored-stop button')]);
   }
   if (run('phone')) {
     const ph = await b.newContext({ ...devices['iPhone 13'] }); const pp = await login(ph, 'Bluebird');

@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% load static media_tags %}
+{% block title %}Ignored members{% endblock %}
+{% block content %}
+<div class="narrow">
+  <h1>Ignored members</h1>
+  <p>Ignoring someone folds their posts, private messages and chatbox lines away behind a <em>Show anyway</em> button,
+     and stops their @mentions popping up for you. They aren't told. Moderators and administrators can't be ignored.</p>
+  {% if rows %}
+  <ul class="ignored-list">
+  {% for row in rows %}
+    <li class="box padded">
+      <div class="ignored-head">
+        {% avatar row.ignored "avatar small" %}
+        <a href="{{ row.ignored.get_absolute_url }}"><strong>{{ row.ignored.username }}</strong></a>
+        <span class="muted">since {{ row.created_at|date:"M j, Y" }}</span>
+        {% if row.is_staff_now %}<span class="badge" title="Staff can't be ignored, so nothing of theirs is hidden.">Staff now</span>{% endif %}
+        <form method="post" action="{% url 'ignoring:stop' row.ignored_id %}" class="inline ignored-stop">{% csrf_token %}<button type="submit" class="button small">Stop ignoring</button></form>
+      </div>
+      <form method="post" action="{% url 'ignoring:change' row.ignored_id %}" class="ignored-kinds">
+        {% csrf_token %}
+        {% for field in row.form %}<label class="check">{{ field }} {{ field.label }}</label>{% endfor %}
+        <button type="submit" class="button small">Save</button>
+      </form>
+    </li>
+  {% endfor %}
+  </ul>
+  {% else %}
+  <p class="muted">You aren't ignoring anyone.</p>
+  {% endif %}
+  <h2>Ignore a member</h2>
+  <form method="post" class="stacked">
+    {% csrf_token %}
+    {{ form.non_field_errors }}
+    <div>
+      <label for="{{ form.names.id_for_label }}">{{ form.names.label }}</label>
+      {{ form.names.errors }}{{ form.names }}
+      <span class="helptext">{{ form.names.help_text }}</span>
+    </div>
+    <fieldset class="ignored-kinds">
+      <legend>Hide</legend>
+      {% for field in form %}{% if field.name != "names" %}<label class="check" title="{{ field.help_text }}">{{ field }} {{ field.label }}</label>{% endif %}{% endfor %}
+    </fieldset>
+    <button type="submit" class="button primary">Ignore</button>
+  </form>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{% static 'js/member-lookup.js' %}"></script>{% endblock %}

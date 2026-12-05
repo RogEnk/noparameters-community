@@ -1,0 +1,14 @@
+Hi {{ member.username }},
+
+A moderator on {{ SITE_NAME }} has given you a warning.
+
+Reason: {{ warning.reason_text }}{% if warning.points %}
+Points: {{ warning.points }}{% if warning.expires_at %} (they expire {{ warning.expires_at|date:"M j, Y" }}){% endif %}{% endif %}{% if warning.note_member %}
+
+{{ warning.note_member }}{% endif %}{% if warning.suspended_until %}
+
+You're suspended {% if indefinite %}until a moderator lifts it{% else %}until {{ warning.suspended_until|date:"M j, Y g:i A" }}{% endif %}. You can still sign in and read, but not post, chat, send messages or react.{% endif %}{% if warning.moderate_until %}
+
+Until {{ warning.moderate_until|date:"M j, Y" }}, your posts wait for a moderator's approval before others see them.{% endif %}
+
+See your warnings: {{ link }}

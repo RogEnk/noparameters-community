@@ -3,6 +3,7 @@ from django.urls import reverse_lazy
 
 from apps.accounts.models import User
 from apps.forums.forms import ContentField
+from apps.ignoring.services import owners_ignoring
 
 
 class RecipientsField(forms.CharField):
@@ -48,7 +49,20 @@ class NewConversationForm(forms.Form):
         blocked = [u.username for u in users if not u.can_use_messages]
         if blocked:
             raise forms.ValidationError(f"Can't receive messages: {', '.join(blocked)}")
+        _refuse_ignoring(users, self.sender)
         return users
+
+
+def _refuse_ignoring(users, sender):
+    """Members who ignore the sender's messages can't be messaged or added by them.
+
+    The wording is the same as for members who can't use messages at all, so
+    nobody learns that they are ignored.
+    """
+    ignoring = owners_ignoring(sender, "messages", [u.pk for u in users]) if sender else set()
+    refused = [u.username for u in users if u.pk in ignoring]
+    if refused:
+        raise forms.ValidationError(f"Can't receive messages: {', '.join(refused)}")
 
 
 class MessageForm(forms.Form):
@@ -64,9 +78,10 @@ class AddMembersForm(forms.Form):
         help_text="Otherwise they only see messages from now on.",
     )
 
-    def __init__(self, *args, conversation=None, **kwargs):
+    def __init__(self, *args, conversation=None, adder=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.conversation = conversation
+        self.adder = adder
 
     def clean_members(self):
         already = set(
@@ -78,4 +93,5 @@ class AddMembersForm(forms.Form):
         blocked = [u.username for u in users if not u.can_use_messages]
         if blocked:
             raise forms.ValidationError(f"Can't receive messages: {', '.join(blocked)}")
+        _refuse_ignoring(users, self.adder)
         return users

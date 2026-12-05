@@ -27,7 +27,7 @@ from apps.donations import history as donation_history
 from apps.donations.models import DonationSettings, Payment
 from apps.events.models import Event
 from apps.forums.models import (
-    Attachment, Forum, ForumPermission, ForumRead, Post, PostReaction, Reaction, Topic, TopicRead,
+    Attachment, Forum, ForumPermission, ForumRead, Post, PostReaction, PostRevision, Reaction, Topic, TopicRead,
     TopicSubscription,
 )
 from apps.forums import unread
@@ -42,6 +42,7 @@ from apps.gallery.models import Category as GalleryCategory
 from apps.gallery.models import CategoryPermission
 from apps.gallery.models import Comment as GalleryComment
 from apps.gallery.models import Image as GalleryImage
+from apps.ignoring.models import IgnoredMember
 from apps.pages import motd
 from apps.pages.models import MotdQuote, Page
 from apps.polls.models import Choice as PollChoice
@@ -58,8 +59,9 @@ from .content import (
 )
 
 STEPS = (
-    "groups", "members", "forums", "topics", "posts", "polls", "attachments", "messages", "pages",
-    "gallery", "downloads", "emoticons", "events", "reactions", "motd", "follows", "reads", "donations", "files", "recount",
+    "groups", "members", "forums", "topics", "posts", "edits", "polls", "attachments", "messages", "pages",
+    "gallery", "downloads", "emoticons", "events", "reactions", "motd", "follows", "ignored", "reads", "moderation",
+    "donations", "files", "recount",
 )
 
 # IPB add-on apps. Each is optional: it is skipped when left out of --addons
@@ -76,6 +78,12 @@ PERMISSION_COLUMNS = {
     "perm_5": "can_upload",
     "perm_6": "can_download",
 }
+
+
+def banned(temp_ban):
+    """IPB's temp_ban: 0 none, -1 permanent, or the unix time a suspension ends."""
+    value = int(temp_ban or 0)
+    return value == -1 or value > timezone.now().timestamp()
 
 
 class Importer:
@@ -130,10 +138,15 @@ class Importer:
 
     def upsert(self, model, objs, unique_fields, update_fields):
         if objs:
+            # MySQL/MariaDB's ON DUPLICATE KEY UPDATE has no conflict-target
+            # syntax. Django requires unique_fields=None for that backend.
+            conflict_target = (
+                unique_fields if connection.features.supports_update_conflicts_with_target else None
+            )
             model.objects.bulk_create(
                 objs,
                 update_conflicts=True,
-                unique_fields=unique_fields,
+                unique_fields=conflict_target,
                 update_fields=update_fields,
                 batch_size=self.batch_size,
             )
@@ -252,7 +265,9 @@ class Importer:
                         about_me=about.get(row["member_id"], ""),
                         avatar=f"ipb/{photo}" if photo and not photo.startswith("http") else "",
                         post_count=row.get("member_posts") or 0,
-                        is_active=not row.get("temp_ban"),
+                        # -1 is a permanent ban; a time is a suspension until then
+                        # (the "moderation" step turns that into one).
+                        is_active=not banned(row.get("temp_ban")),
                         **birthday_from(row),
                         is_staff=is_admin,
                         is_superuser=is_admin,
@@ -396,6 +411,7 @@ class Importer:
                         created_at=from_unix(row.get("post_date")) or from_unix(1),
                         edited_at=from_unix(row.get("edit_time")),
                         edited_by_name=(row.get("edit_name") or "")[:255],
+                        edit_reason=(row.get("post_edit_reason") or "")[:255],
                         ip_address=clean_ip(row.get("ip_address")),
                         is_first_post=bool(row.get("new_topic")),
                         is_hidden=(row.get("queued") or 0) != 0,
@@ -404,12 +420,55 @@ class Importer:
             self.upsert(
                 Post, objs, ["id"],
                 ["ipb_id", "topic", "author", "author_name", "content", "created_at", "edited_at",
-                 "edited_by_name", "ip_address", "is_first_post", "is_hidden"],
+                 "edited_by_name", "edit_reason", "ip_address", "is_first_post", "is_hidden"],
             )
             total += len(objs)
         self.done("posts", total)
         if skipped:
             self.log(f"  skipped {skipped} posts whose topic was not imported")
+
+    def import_edits(self):
+        """Post edit history, from IPB's edit log (core_edit_history).
+
+        IPB only logs edits when "Log edits" is on in its settings, and may
+        prune old entries, so a post's history can start part-way through.
+        Each IPB entry holds the text before and after one edit; the text
+        before becomes a saved version here.
+        """
+        if not self.src.has_table("core_edit_history"):
+            self.log("  no core_edit_history table, skipping")
+            return
+        users = self.user_map()
+        names = dict(User.objects.filter(ipb_id__isnull=False).values_list("ipb_id", "username"))
+        post_ids = set(Post.objects.filter(ipb_id__isnull=False).values_list("pk", flat=True))
+        total = skipped = 0
+        # class is IPS\forums\Topic\Post; LIKE avoids backslash escaping that differs between databases.
+        where = "class LIKE 'IPS%forums%Topic%Post'"
+        for rows in self.src.batches("core_edit_history", "id", where=where, batch_size=self.batch_size):
+            objs = []
+            for row in rows:
+                old = row.get("old") or ""
+                if row.get("content_id") not in post_ids or not old.strip():
+                    skipped += 1
+                    continue
+                member = row.get("member")
+                objs.append(PostRevision(
+                    ipb_id=row["id"],
+                    post_id=row["content_id"],
+                    content=rewrite_html(old, self.old_urls),
+                    edited_at=from_unix(row.get("time")) or from_unix(1),
+                    edited_by_id=users.get(member),
+                    edited_by_name=(names.get(member) or "")[:255],
+                    reason=(row.get("reason") or "")[:255],
+                ))
+            self.upsert(
+                PostRevision, objs, ["ipb_id"],
+                ["post", "content", "edited_at", "edited_by", "edited_by_name", "reason"],
+            )
+            total += len(objs)
+        self.done("post edits", total)
+        if skipped:
+            self.log(f"  skipped {skipped} edits of posts that were not imported, or with no earlier text")
 
     @staticmethod
     def _keyed(value):
@@ -1304,6 +1363,36 @@ class Importer:
         self.done("topic follows", len(objs))
         self.import_message_email_preferences()
 
+    def import_ignored(self):
+        """Members ignoring other members (IPB's core_ignored_users).
+
+        IPB's choices carry over: posts (ignore_topics), signatures, private
+        messages and @mentions. IPB had no chatbox setting, so the chatbox
+        follows the posts choice. Staff can be listed but are never hidden.
+        """
+        if not self.src.has_table("core_ignored_users"):
+            self.log("  no core_ignored_users table, skipping")
+            return
+        users = self.user_map()
+        objs, seen = [], set()
+        for row in self.src.query("SELECT * FROM {t:core_ignored_users}"):
+            owner_id, ignored_id = users.get(row.get("ignore_owner_id")), users.get(row.get("ignore_ignore_id"))
+            if not owner_id or not ignored_id or owner_id == ignored_id or (owner_id, ignored_id) in seen:
+                continue
+            kinds = {
+                "posts": bool(row.get("ignore_topics")),
+                "signatures": bool(row.get("ignore_signatures")),
+                "messages": bool(row.get("ignore_messages")),
+                "mentions": bool(row.get("ignore_mentions")),
+            }
+            kinds["chat"] = kinds["posts"]
+            if not any(kinds.values()):
+                continue
+            seen.add((owner_id, ignored_id))
+            objs.append(IgnoredMember(owner_id=owner_id, ignored_id=ignored_id, **kinds))
+        self.upsert(IgnoredMember, objs, ["owner", "ignored"], list(IgnoredMember.KINDS))
+        self.done("ignored members", len(objs))
+
     def import_reads(self):
         """IPB's read markers, so members' unread topics carry over.
 
@@ -1432,6 +1521,12 @@ class Importer:
                 off.add(user_id)
         User.objects.filter(pk__in=off).update(message_emails="off")
         self.done("members with message emails off", len(off))
+
+    def import_moderation(self):
+        """Forum moderators, warning reasons, warnings and current suspensions (see moderation.py)."""
+        from .moderation import import_moderation
+
+        import_moderation(self)
 
     def import_donations(self):
         """This year's donations from IPB's third-party "donate" app.

@@ -25,6 +25,7 @@ from django.utils import timezone
 
 from apps.forums import subscriptions
 from apps.forums.consumers import user_group
+from apps.ignoring.services import ignored_ids, owners_ignoring
 from apps.notifications import services as bell
 from apps.pages import site_settings
 
@@ -142,6 +143,7 @@ def missed(user):
             created_at__gt=since, created_at__lte=now,
         )
         .exclude(author=user)
+        .exclude(author_id__in=ignored_ids(user, "messages"))
         .select_related("author", "conversation")
         .order_by("-created_at", "-pk")
     )
@@ -169,7 +171,12 @@ def notify_message(message):
     now = timezone.now()
     sending = subscriptions.sending_emails()
     emails, emailed = [], []
+    recipients = list(recipients)
+    # Members ignoring the author's messages aren't told about them.
+    ignoring = owners_ignoring(message.author, "messages", [p.user_id for p in recipients])
     for participant in recipients:
+        if participant.user_id in ignoring:
+            continue
         user = participant.user
         _pop_up(user.pk, notification)
         bell.notify(
@@ -260,6 +267,7 @@ def _digest_items(user, now):
         messages = (
             convo.messages.filter(created_at__gt=start, created_at__lte=now)
             .exclude(author=user)
+            .exclude(author_id__in=ignored_ids(user, "messages"))
             .select_related("author")
             .order_by("created_at", "pk")
         )

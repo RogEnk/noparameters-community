@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Warnings for {{ member.username }}{% endblock %}
+{% block content %}
+<p class="crumbs"><a href="{{ member.get_absolute_url }}">{{ member.username }}</a> <span>›</span> Warnings</p>
+<div class="page-head">
+  <div>
+    <h1>Warnings for {{ member.username }}</h1>
+    <p class="muted">Warning points now: <strong>{{ points }}</strong>{% if suspended_until %} · <span class="badge lock">Suspended{% if indefinite %} until lifted{% else %} until {{ suspended_until|date:"M j, Y g:i A" }}{% endif %}</span>{% endif %}</p>
+  </div>
+  {% if can_warn %}<a class="button primary" href="{% url 'moderation:warn' member.pk %}">Warn {{ member.username }}</a>{% endif %}
+</div>
+{% if partial %}<p class="muted">Showing the warnings given over posts in the forums you moderate, and the ones you gave.</p>{% endif %}
+{% include "moderation/_warning_list.html" with for_mods=True %}
+{% endblock %}

@@ -6,24 +6,46 @@ from django.utils import timezone
 
 from apps.accounts.models import User
 
-from . import attachments, mentions, quotes, subscriptions
-from .models import Forum, Post, Topic
+from . import attachments, mentions, permissions, quotes, subscriptions
+from .models import Forum, Post, PostRevision, Topic
 
 
 def client_ip(request):
     return request.META.get("REMOTE_ADDR") or None
 
 
+def _hold_reason(author, forum):
+    """Why a new post must wait for a moderator (apps/moderation/approval.py), or None."""
+    from apps.moderation import approval
+
+    return approval.hold_reason(author, forum)
+
+
+def _hold(post, why):
+    from apps.moderation import approval
+
+    approval.hold(post, why)
+
+
 @transaction.atomic
 def create_topic(forum, author, title, content, ip=None):
+    """Start a topic. ``topic.is_pending`` says it waits for a moderator's approval."""
     now = timezone.now()
+    held = _hold_reason(author, forum)
     topic = Topic.objects.create(
-        forum=forum, title=title.strip(), author=author, created_at=now, last_post_at=now
+        forum=forum, title=title.strip(), author=author, created_at=now, last_post_at=now,
+        is_hidden=bool(held),
     )
     post = Post.objects.create(
         topic=topic, author=author, content=content, created_at=now,
-        ip_address=ip, is_first_post=True,
+        ip_address=ip, is_first_post=True, is_hidden=bool(held),
     )
+    topic.is_pending = bool(held)
+    if held:
+        # Hidden, uncounted and unannounced until a moderator approves it.
+        attachments.link_to_post(post, author)
+        _hold(post, held)
+        return topic
     Forum.objects.filter(pk=forum.pk).update(
         topic_count=F("topic_count") + 1, post_count=F("post_count") + 1, last_post=post
     )
@@ -36,10 +58,17 @@ def create_topic(forum, author, title, content, ip=None):
 
 @transaction.atomic
 def create_reply(topic, author, content, ip=None):
+    """Add a reply. ``post.is_pending`` says it waits for a moderator's approval."""
     now = timezone.now()
+    held = _hold_reason(author, topic.forum)
     post = Post.objects.create(
-        topic=topic, author=author, content=content, created_at=now, ip_address=ip
+        topic=topic, author=author, content=content, created_at=now, ip_address=ip, is_hidden=bool(held),
     )
+    post.is_pending = bool(held)
+    if held:
+        attachments.link_to_post(post, author)
+        _hold(post, held)
+        return post
     Topic.objects.filter(pk=topic.pk).update(reply_count=F("reply_count") + 1, last_post_at=now)
     Forum.objects.filter(pk=topic.forum_id).update(post_count=F("post_count") + 1, last_post=post)
     User.objects.filter(pk=author.pk).update(post_count=F("post_count") + 1)
@@ -52,23 +81,39 @@ def create_reply(topic, author, content, ip=None):
     return post
 
 
-def edit_post(post, editor, content, title=None):
+@transaction.atomic
+def edit_post(post, editor, content, title=None, reason=""):
+    """Save an edit, keeping the text it replaces in the post's edit history."""
+    title = (title or "").strip()
+    # Lock the row so two edits at once each keep the text they really replaced.
+    post.content = Post.objects.select_for_update().values_list("content", flat=True).get(pk=post.pk)
+    old_title = post.topic.title if post.is_first_post else ""
+    retitle = bool(title) and post.is_first_post and title != post.topic.title
+    if content == post.content and not retitle:
+        return False
+    now = timezone.now()
+    PostRevision.objects.create(
+        post=post, content=post.content, title=old_title, edited_at=now,
+        edited_by=editor, edited_by_name=editor.username, reason=reason.strip()[:255],
+    )
     post.content = content
-    post.edited_at = timezone.now()
+    post.edited_at = now
     post.edited_by_name = editor.username
-    post.save(update_fields=["content", "edited_at", "edited_by_name"])
+    post.edit_reason = reason.strip()[:255]
+    post.save(update_fields=["content", "edited_at", "edited_by_name", "edit_reason"])
     attachments.link_to_post(post, editor)
     transaction.on_commit(lambda: mentions.notify_post(post))  # names added in the edit
     transaction.on_commit(lambda: quotes.notify_quoted(post))
-    if title and post.is_first_post and title.strip() != post.topic.title:
-        post.topic.title = title.strip()
+    if retitle:
+        post.topic.title = title
         post.topic.save(update_fields=["title"])
+    return True
 
 
 def can_edit(user, post):
     if not user.is_authenticated:
         return False
-    if user.is_forum_moderator:
+    if permissions.moderates(user, post.topic.forum_id):
         return True
     return post.author_id == user.pk and not post.topic.is_locked
 

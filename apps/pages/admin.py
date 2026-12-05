@@ -152,6 +152,7 @@ class SiteSettingsAdmin(admin.ModelAdmin):
     fieldsets = [
         ("Site", {"fields": ["site_name", "site_logo", "show_powered_by", "time_zone", "site_url", "unread_days"]}),
         ("Emails", {"fields": ["default_from_email", "topic_emails", "digest_hour", "digest_weekday"]}),
+        ("Moderation", {"fields": ["new_member_approval_posts"]}),
         ("Sign-up spam checks", {"fields": [
             "registration_email_confirm", "stopforumspam", "stopforumspam_min_confidence",
             "stopforumspam_timeout", "block_disposable_email", "blocked_email_domains",

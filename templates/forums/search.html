@@ -1,28 +1,71 @@
 {% extends "base.html" %}
-{% load forum_tags %}
+{% load static forum_tags %}
 {% block title %}Search{% endblock %}
 {% block content %}
 <h1>Search</h1>
-<form method="get" class="search-form">
-  <input type="search" name="q" value="{{ query }}" placeholder="Search posts and topic titles" aria-label="Search" autofocus>
-  <button type="submit" class="button primary">Search</button>
+<form method="get" class="search-box">
+  <div class="search-form">
+    {{ form.q.errors }}
+    <input type="search" name="q" value="{{ query }}" placeholder="Search posts and topic titles" aria-label="Search" autofocus>
+    <button type="submit" class="button primary">Search</button>
+  </div>
+  <details class="search-filters box"{% if open_filters %} open{% endif %}>
+    <summary class="box-title">Filters</summary>
+    <div class="member-filters">
+      <label>Forum {{ form.forum }}</label>
+      <label class="member-name">Posted by
+        <input type="text" name="author" value="{{ form.author.value|default:'' }}" placeholder="Names, separated by commas" autocomplete="off"{% if user.is_authenticated %} data-member-lookup="{% url 'accounts:mention_lookup' %}"{% endif %}>
+      </label>
+      <label>From {{ form.after }}</label>
+      <label>To {{ form.before }}{{ form.before.errors }}</label>
+      <label>Show {{ form.show }}</label>
+      <label>Sort by {{ form.sort }}</label>
+      <label class="search-check">{{ form.titles_only }} Search topic titles only</label>
+      <div class="member-filter-buttons">
+        <button type="submit" class="button primary">Search</button>
+        <a class="button" href="{% url 'forums:search' %}">Clear</a>
+      </div>
+    </div>
+  </details>
 </form>
+{% if form.non_field_errors or form.forum.errors or form.after.errors %}<div class="errorlist">{{ form.non_field_errors }}{{ form.forum.errors }}{{ form.after.errors }}</div>{% endif %}
 {% if page is not None %}
-  <p class="muted">{{ page.paginator.count }} result{{ page.paginator.count|pluralize }}</p>
+  <p class="muted">{{ page.paginator.count }} {% if topics %}topic{{ page.paginator.count|pluralize }}{% else %}result{{ page.paginator.count|pluralize }}{% endif %}</p>
+  {% if topics %}
+  <section class="box">
+    <ol class="rows">
+    {% for topic in page %}
+      <li class="row search-topic">
+        <div class="row-main">
+          <h3 class="row-title"><a href="{{ topic.get_absolute_url }}">{{ topic.title }}</a></h3>
+          <p class="row-desc">in <a href="{{ topic.forum.get_absolute_url }}">{{ topic.forum.name }}</a> · started by {% if topic.author %}{{ topic.author.username }}{% else %}{{ topic.author_name }}{% endif %} · {{ topic.created_at|date:"M j, Y" }}</p>
+        </div>
+        <div class="row-stats"><strong>{{ topic.reply_count }}</strong><span>repl{{ topic.reply_count|pluralize:"y,ies" }}</span></div>
+        <div class="row-stats"><strong>{{ topic.view_count }}</strong><span>view{{ topic.view_count|pluralize }}</span></div>
+        <div class="row-last muted">Last post {{ topic.last_post_at|date:"M j, Y" }}</div>
+      </li>
+    {% empty %}
+      <li class="row">Nothing found.</li>
+    {% endfor %}
+    </ol>
+  </section>
+  {% else %}
   {% for post in page %}
   <article class="post compact">
-    <header><a href="{{ post.get_absolute_url }}">{{ post.topic.title }}</a> <span class="muted">in {{ post.topic.forum.name }} · {{ post.author_name }} · {{ post.created_at|date:"M j, Y" }}</span></header>
+    <header><a href="{{ post.get_absolute_url }}">{{ post.topic.title }}</a> <span class="muted">in {{ post.topic.forum.name }} · {% if post.author %}{{ post.author.username }}{% else %}{{ post.author_name }}{% endif %} · {{ post.created_at|date:"M j, Y" }}</span></header>
     <div class="post-body">{{ post.content|striptags|truncatewords:50 }}</div>
   </article>
   {% empty %}
   <p>Nothing found.</p>
   {% endfor %}
+  {% endif %}
   {% if page.has_other_pages %}
   <nav class="pagination">
-    {% if page.has_previous %}<a href="?q={{ query|urlencode }}&page={{ page.previous_page_number }}">Previous</a>{% endif %}
+    {% if page.has_previous %}<a href="?{{ keep }}&amp;page={{ page.previous_page_number }}">Previous</a>{% endif %}
     <span>Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
-    {% if page.has_next %}<a href="?q={{ query|urlencode }}&page={{ page.next_page_number }}">Next</a>{% endif %}
+    {% if page.has_next %}<a href="?{{ keep }}&amp;page={{ page.next_page_number }}">Next</a>{% endif %}
   </nav>
   {% endif %}
 {% endif %}
 {% endblock %}
+{% block scripts %}<script src="{% static 'js/member-lookup.js' %}"></script>{% endblock %}

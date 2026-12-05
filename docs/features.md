@@ -15,11 +15,17 @@ of view. The screenshots come from the sample community that
 - [Notifications](#notifications)
 - [Ranks and reputation](#ranks-and-reputation)
 - [Unread content](#unread-content)
+- [Search](#search)
+- [RSS feeds and sitemap](#rss-feeds-and-sitemap)
 - [Following topics by email](#following-topics-by-email)
 - [Private messages](#private-messages)
 - [Realtime chatbox](#realtime-chatbox)
 - [Members page](#members-page)
+- [Ignoring members](#ignoring-members)
 - [Reporting content](#reporting-content)
+- [Approving new members' posts](#approving-new-members-posts)
+- [Warnings and suspensions](#warnings-and-suspensions)
+- [Forum moderators](#forum-moderators)
 - [Gallery](#gallery)
 - [Downloads](#downloads)
 - [Calendar and birthdays](#calendar-and-birthdays)
@@ -56,19 +62,51 @@ simply don't appear.
   with pictures and files where the member's group may upload (see
   [Pictures and files in posts](#pictures-and-files-in-posts)).
 - **Quote** and **multi-quote** other posts, and add a **poll** to a topic.
+- **Drafts are saved as you type.** New topics, replies, post edits and
+  private messages are kept in the browser a moment after each change. Come
+  back to the page later and the draft is brought back, with a **Discard
+  draft** button. Sending the post clears it, and so does signing out, so
+  drafts don't linger on a shared computer. Drafts stay on that device (they
+  are never sent to the server) and are thrown away after 30 days.
+
+  ![A reply draft brought back](images/draft-restored.png)
 - Members' avatars, group names (with colours from the group's name prefix
   and suffix), titles, post counts and signatures.
-- Members edit their own posts; an "edited" note records who and when.
+- Members edit their own posts; an "Edited" note records who, when and why,
+  and every earlier version is kept (see [Edit history](#edit-history)).
 - YouTube links in posts become a light player that only loads the video
   when clicked, so long topics stay fast.
-- **Search** across post text and topic titles (PostgreSQL full-text search,
-  with a simple fallback on SQLite), limited to what the member may read.
+- **Search** across post text and topic titles, with filters (see
+  [Search](#search)), limited to what the member may read.
 - **Moderation:** moderators pin, lock, hide, move or delete topics, and hide
   or delete single posts, right from the topic page, and can merge and split
   topics (see [below](#moving-merging-and-splitting)).
 
 Who may see, read, start topics, reply, upload and download is set per forum
 and per member group. See [Member groups and permissions](admin-guide.md#member-groups-and-permissions).
+
+## Edit history
+
+![The Edited note under a post](images/edited-note.png)
+
+Each time a post is edited, the text it replaces is saved. The post shows
+**Edited** with the date, time and editor, plus the reason when the editor gave
+one in the optional **Reason for edit** box.
+
+The post's author and moderators also see a **History** link. It lists every
+version, newest first, with what changed in each edit highlighted (words
+added in green, removed in red) and the full version a click away.
+
+![A post's edit history](images/edit-history.png)
+
+- **Restore this version** (the author, while they may still edit the post,
+  and moderators) puts an earlier text back. It counts as a new edit, so the
+  text it replaces stays in the history too.
+- **Remove** (moderators only) blanks a saved version's text, for example when
+  an edit took out personal details. Who edited it and when are kept.
+- Saving without changing anything doesn't add an edit.
+- Edits imported from IPB 4 keep their history when IPB logged them (see
+  [Importing from IPB 4](importing-from-ipb.md)).
 
 ## Quoting posts
 
@@ -226,6 +264,53 @@ member can read.
 - It stores one marker per member and forum or topic read, not one per post,
   and the hourly digest job prunes markers older than the window.
 
+## Search
+
+**Search** in the menu, or the box at the top of every page, looks through
+post text and topic titles (PostgreSQL full-text search, with a simple
+fallback on SQLite). Open **Filters** to narrow it down:
+
+![Search with filters, showing topics sorted by replies](images/search-filters.png)
+
+- **Forum:** one forum and the forums below it. Only forums the member may
+  read are listed.
+- **Posted by:** one or more member names, separated by commas (names are
+  suggested as you type). Leave the words empty to list everything a member
+  has posted; **Search all posts** on a profile does just that.
+- **From** and **To:** dates the posts were written, both days included.
+- **Show:** each matching post, or **Topics**, with each topic that has a
+  match listed once, with its replies, views and last post date.
+- **Sort by:** newest or oldest first, or the topics with the most replies
+  or views.
+- **Search topic titles only** skips the post text.
+
+The filters stay in place when moving between pages of results.
+
+## RSS feeds and sitemap
+
+Feed readers can follow new topics. The forum index and each forum have an
+**RSS** link, and browsers and feed readers find the feeds on their own:
+
+![The RSS link on a forum](images/forum-rss.png)
+
+- `/forums/rss/`: the 20 newest topics in the whole forum.
+- `/forums/forum/<id>/rss/`: the 20 newest topics in one forum and the
+  forums below it.
+
+Each entry has the topic title, the start of its first post, who started it
+and its forum. Feeds are the same for everyone, so they only show what a
+visitor who isn't signed in may read: forums the guest group can't read have
+no feed and are left out of the forum-wide one.
+
+For search engines, `/forums/sitemap.xml` lists the forum index, the forums
+and every topic a guest may read, with each topic's last post date, and
+`/robots.txt` at the site root points to it and keeps search engines out of
+search results and the admin. Add the sitemap address in Google Search
+Console or Bing Webmaster Tools to have new topics found sooner.
+
+(The addresses above assume the forum lives under `/forums/`. With the forum
+at the site root, they are `/rss/`, `/sitemap.xml` and so on.)
+
 ## Following topics by email
 
 **Follow** at the top of a topic emails its new replies to the member,
@@ -296,6 +381,22 @@ Moderators delete messages for everyone with one click, and members can
 report a line to them. Which groups may post in it is a setting on each member
 group, and visitors who aren't signed in can read along.
 
+## Ignoring members
+
+A member can **Ignore** someone from their profile, or add several names on
+the **Ignored members** page (linked from their own profile). Ignoring folds
+that member's posts, private messages and chatbox lines away behind a
+"Show anyway" button, hides their signature, and stops their @mentions
+popping up. For each ignored member you choose what is hidden; with private
+messages hidden, they also can't start a conversation with you or add you to
+one, and their messages in conversations you share aren't emailed or popped
+up. The ignored member isn't told.
+
+Moderators and administrators can't be ignored, so warnings and moderation
+notes are always seen. A member who becomes staff stops being hidden.
+
+![The Ignored members page](images/ignored-members.png)
+
 ## Members page
 
 **Members** in the menu lists everyone, with their group, rank, post count,
@@ -332,6 +433,62 @@ comment for the other moderators, or reopen it later. Everything done is
 listed on the report.
 
 ![A report, with its history and the moderator's buttons](images/report-detail.png)
+
+## Approving new members' posts
+
+When the Site settings ask for it, a new member's first few posts wait for a
+moderator before anyone else sees them. A held topic or reply isn't counted,
+isn't emailed to followers and doesn't notify anyone it mentions until it's
+approved. The member is told their post will appear once it's approved, and
+moderators get a line in their bell and an **Approval** count in the header.
+
+![Posts waiting for approval](images/approval-queue.png)
+
+**Approve** shows the post and sends everything that was held back; **Delete**
+removes it (a held first post takes its topic with it), and the member gets a
+line in their bell either way. Moderators also see held posts in place in the
+topic, marked *Awaiting approval*, with the same buttons. Once a member has
+that many approved posts, they post straight away. Moderators never wait.
+
+![A held reply in its topic](images/approval-in-topic.png)
+
+## Warnings and suspensions
+
+Moderators can **Warn** a member from any of their posts or from their
+profile. A warning has a reason, points that expire after a while, a message
+to the member and a note only moderators see. It can also:
+
+- **Suspend** the member for a few days or until a moderator lifts it. They
+  can still sign in and read, but can't post, reply, chat, send messages,
+  react or report.
+- **Approve their posts** for a number of days, holding them in the approval
+  queue like a new member's.
+
+Ready-made reasons (set in the admin) fill in the points and penalties.
+
+![Warning a member](images/warn-member.png)
+
+The member gets a line in their bell and an email, and the warning stays at
+the top of every page until they click **I understand**. They can see their
+warnings, and their points, under *Warnings* on their profile.
+
+![The warning a member sees](images/warning-banner.png)
+
+Moderators see a member's points, any suspension and their warning history on
+their profile. **Lift warning** takes one back at once: its points,
+suspension and post checks stop. Staff and moderators can't be warned.
+
+![A member's warnings, as moderators see them](images/member-warnings.png)
+
+## Forum moderators
+
+Besides moderator groups, which look after every forum, a member or a group
+can moderate just some forums (and the forums inside them). Forum moderators
+get the moderator tools there: hiding, deleting, moving, merging and
+splitting, editing posts, locked topics, polls, the approval queue and the
+reports of posts in those forums. They move and merge only into forums they
+moderate, and can warn members over posts there if allowed. The gallery,
+downloads, chatbox and message of the day stay with the moderator groups.
 
 ## Gallery
 

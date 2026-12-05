@@ -109,8 +109,19 @@ def moderators():
     ).distinct()
 
 
-def open_count():
-    return Report.objects.filter(status=Report.OPEN).count()
+def visible_reports(user):
+    """Reports ``user`` may work: all of them for global moderators, and for
+    forum moderators the reports of posts in the forums they moderate."""
+    if user.is_forum_moderator:
+        return Report.objects.all()
+    return Report.objects.filter(
+        kind=Report.POST, post__topic__forum_id__in=permissions.moderated_forum_ids(user),
+    )
+
+
+def open_count(user=None):
+    reports = Report.objects.all() if user is None else visible_reports(user)
+    return reports.filter(status=Report.OPEN).count()
 
 
 def as_notification(report, reporter, reason):
@@ -132,7 +143,13 @@ def notify_moderators(report, reporter, reason):
     layer = get_channel_layer()
     notification = as_notification(report, reporter, reason)
     text = f"reported a {notification['what']}" + (" in" if report.where else "")
-    for mod_id in moderators().exclude(pk=reporter.pk).values_list("pk", flat=True):
+    mod_ids = set(moderators().values_list("pk", flat=True))
+    if report.kind == Report.POST and report.post_id:
+        # The forum's own moderators too.
+        from apps.moderation.approval import moderators_of
+
+        mod_ids |= moderators_of(report.post.topic.forum_id)
+    for mod_id in sorted(mod_ids - {reporter.pk}):
         if layer is not None:
             try:
                 async_to_sync(layer.group_send)(user_group(mod_id), {"type": "notify", "notification": notification})

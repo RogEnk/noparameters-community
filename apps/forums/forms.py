@@ -29,3 +29,18 @@ class PostForm(forms.Form):
 class TopicForm(forms.Form):
     title = forms.CharField(max_length=255)
     content = ContentField()
+
+
+def edit_reason_field():
+    return forms.CharField(
+        max_length=255, required=False, label="Reason for edit",
+        help_text="Optional. Shown with the \u201cEdited\u201d note on the post.",
+    )
+
+
+class EditPostForm(PostForm):
+    edit_reason = edit_reason_field()
+
+
+class EditTopicForm(TopicForm):
+    edit_reason = edit_reason_field()

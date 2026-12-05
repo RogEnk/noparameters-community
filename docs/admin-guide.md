@@ -254,7 +254,7 @@ number of secondary groups, and gets the rights of all of them.
 | Name prefix / suffix | HTML around the member's name, such as a colour |
 | Is guest group | Used for visitors who aren't signed in (one group) |
 | Is default | New sign-ups join this group (one group) |
-| Is moderator | Moderate topics, posts, chat, gallery and downloads |
+| Is moderator | Moderate topics and posts in every forum, chat, gallery and downloads (for only some forums, see [Forum moderators](#forum-moderators)) |
 | Is admin | Everything on the site (the admin also needs *Staff status* on the account) |
 | Can use messages | Send and receive private messages |
 | Can use chat | Post in the chatbox |
@@ -300,7 +300,9 @@ table at the bottom has a row per member group:
 | Can download | Downloading files attached to posts |
 
 A group with no row has no access, so a staff-only forum simply has rows for
-the staff groups only. **Topics**, **Posts** and **Attachments** can also be
+the staff groups only. The guest group's rows also decide what goes in the
+RSS feeds and the sitemap for search engines: only forums guests can read
+are listed there (see [RSS feeds and sitemap](features.md#rss-feeds-and-sitemap)). **Topics**, **Posts** and **Attachments** can also be
 searched and edited here, though moderators usually work from the forum
 itself.
 
@@ -339,6 +341,31 @@ bar has one segment per level on the longer side, less the top one.
 **Forums > Topic subscriptions** lists who follows what, and how often they're
 emailed.
 
+## Forum moderators
+
+**Moderation > Forum moderators.** Pick a forum and either a member or a
+group. They moderate that forum, and the forums inside it unless *Include
+subforums* is unticked; *Can warn* lets them warn members over posts there.
+Groups with *Is moderator* or *Is admin* already moderate every forum and
+need no rows here.
+
+![Forum moderators](images/admin-forum-moderators.png)
+
+## Warnings and new-member approval
+
+**Moderation > Warning reasons** are the ready-made reasons on the warning
+form: points, how many days the points count, and any suspension or post
+checks. Four common ones come with a new forum; change them freely.
+**Moderation > Warnings** lists every warning, where one can be corrected.
+Moderators work warnings from members' posts and profiles (see
+[Warnings and suspensions](features.md#warnings-and-suspensions)).
+
+New-member approval is off until *Approve new members' first posts* in the
+Site settings (Moderation) is set to a number, such as 3. Members with fewer
+approved posts than that have their posts held for a moderator. Imported
+members keep their IPB post counts, so only genuinely new members wait.
+Editing a post that was already approved doesn't hold it again.
+
 ## Polls, reports and notifications
 
 **Polls > Polls** and **Questions** list every poll, where they can be
@@ -348,7 +375,8 @@ starters and moderators manage polls from the topic.
 **Reports > Reports** holds every report with its history. Moderators work
 them from the **Reports** link in the site header instead (see
 [Reporting content](features.md#reporting-content)); who counts as a
-moderator comes from *Is moderator* and *Is admin* on member groups.
+moderator comes from *Is moderator* and *Is admin* on member groups. Forum
+moderators see only reports of posts in their forums.
 
 The notification bell needs no setup. The hourly digest job
 (`scripts/send-digests.sh`) deletes read notifications after 90 days and
@@ -369,7 +397,7 @@ Emoji, and `--add-missing` adds a standard set to a new forum (see
 **Site pages > Site settings** lets administrators change the site name,
 logo, footer credit, time zone and site address; sender address, topic and
 message email and digest settings; the unread window (how many days back
-posts can count as unread, 30 by default); sign-up spam checks; post
+posts can count as unread, 30 by default); new-member post approval; sign-up spam checks; post
 attachments (largest file, allowed file types and the longest side of
 photos); and IPB table prefix and old addresses. An environment variable set to a non-empty value takes
 precedence over the admin value and locks that field. Remove the environment
@@ -481,6 +509,7 @@ over them.
 | `SITE_URL` | The address used in links inside emails |
 | `TOPIC_EMAILS` | Topic and private message emails: `all`, `staff` (only staff are emailed, for testing) or `off` |
 | `DIGEST_HOUR`, `DIGEST_WEEKDAY` | When daily and weekly digests are sent |
+| `NEW_MEMBER_APPROVAL_POSTS` | How many of a new member's posts wait for a moderator's approval (0, the default, turns it off) |
 | `REGISTRATION_EMAIL_CONFIRM`, `STOPFORUMSPAM`, `STOPFORUMSPAM_MIN_CONFIDENCE`, `BLOCK_DISPOSABLE_EMAIL`, `BLOCKED_EMAIL_DOMAINS`, `REGISTRATION_MIN_SECONDS` | Sign-up spam checks |
 | `SECURE_HSTS_SECONDS` | HSTS, once everything works over HTTPS |
 | `IPB_PREFIX`, `OLD_URLS`, `IPB_ADDONS`, `IPB_ADDON_FILES` | The IPB import |

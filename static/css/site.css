@@ -273,6 +273,24 @@ form.inline { display: inline; }
 .post-body .ipsQuote_contents { padding: 8px 12px; }
 .post-body .ipsQuote_contents > :first-child { margin-top: 0; }
 .post-body .ipsQuote_contents > :last-child { margin-bottom: 0; }
+/* "Edited ... by ..." under a post, and the post history page. */
+.post-edited { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; margin: 16px 0 0; font-size: 14px; font-style: italic; }
+.post-edited svg { flex-shrink: 0; }
+.post-edited a { font-style: normal; }
+.edit-reason { font-style: normal; color: var(--text); }
+.version { margin: 16px 0; }
+.version-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; padding: 10px 15px; border-bottom: 1px solid var(--line); }
+.version-head h2 { margin: 0; font-size: 1.05em; }
+.version-head form { display: inline; }
+.version-body { padding: 12px 15px; }
+.version-reason { margin: 0 0 8px; }
+.version-changes { font-size: 15px; line-height: 1.7; overflow-wrap: anywhere; padding: 10px 12px; background: var(--box-alt); border-radius: var(--radius); }
+.version-changes ins, .version-legend ins { background: rgba(46, 160, 67, .22); text-decoration: none; border-radius: 3px; padding: 0 2px; }
+.version-changes del, .version-legend del { background: rgba(248, 81, 73, .22); border-radius: 3px; padding: 0 2px; }
+.version-changes del + ins { margin-left: 3px; }
+.version details { margin-top: 10px; }
+.version details > summary { cursor: pointer; color: var(--link); }
+.version details .post-body { margin-top: 8px; }
 /* Quote and multi-quote buttons under each post, and the multi-quote bar. */
 .post-foot { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 0 14px; }
 .quote-tools { display: flex; align-items: center; gap: 14px; margin: 12px 0 0 auto; font-size: 14px; }
@@ -316,6 +334,19 @@ main > form.stacked, main > .narrow, .site-page { background: var(--box); border
 .profile-head { display: flex; gap: 20px; align-items: center; background: var(--box); border-radius: var(--radius); box-shadow: var(--shadow); padding: 16px 20px; margin-bottom: 16px; }
 .search-form { display: flex; gap: 8px; margin-bottom: 16px; }
 .search-form input { flex: 1; padding: 8px 10px; font: inherit; min-width: 0; border: 1px solid var(--line); border-radius: var(--radius); }
+.search-filters { margin-bottom: 16px; }
+.search-filters summary { cursor: pointer; }
+.search-filters .member-filters label.search-check { flex-direction: row; align-items: center; gap: 6px; align-self: center; }
+.search-filters .member-filters .search-check input { width: auto; }
+.search-topic .row-last { width: 130px; flex-shrink: 0; font-size: 13.5px; }
+.small-link { font-size: 14px; font-weight: 400; margin-left: 8px; }
+.feed-link { display: inline-flex; align-items: center; gap: 4px; font-size: 13.5px; color: var(--muted); }
+.feed-link svg { width: 14px; height: 14px; }
+@media (max-width: 700px) {
+  .search-topic { flex-wrap: wrap; }
+  .search-topic .row-main { flex-basis: 100%; }
+  .search-topic .row-stats { width: auto; flex-direction: row; gap: 4px; }
+}
 .mod-tools { background: var(--box); border-radius: var(--radius); box-shadow: var(--shadow); padding: 8px 12px; margin-bottom: 12px; }
 .mod-tools summary { cursor: pointer; font-weight: 600; }
 .mod-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
@@ -680,3 +711,35 @@ a.mention:hover { text-decoration: underline; }
   .member-rep { width: 96px; }
   .member-rep .rep-label { font-size: 11px; }
 }
+
+/* Moderation: approval queue, warnings (apps/moderation) */
+.warning-banner { background: var(--box); border-left: 4px solid var(--danger); border-radius: var(--radius); box-shadow: var(--shadow); padding: 12px 18px; margin: 0 0 14px; }
+.warning-banner h2 { margin: 0 0 6px; font-size: 18px; color: var(--danger); }
+.warning-banner p { margin: 4px 0; }
+.warning-item { margin-bottom: 8px; }
+.warning-note { margin: 6px 0; padding: 8px 12px; border-left: 3px solid var(--line); background: var(--box-alt); overflow-wrap: anywhere; }
+.warning-list li { padding: 12px 16px; border-bottom: 1px solid var(--line); list-style: none; }
+.warning-list li:last-child { border-bottom: 0; }
+.warning-row.lifted { opacity: 0.65; }
+.mods-only { border-left-color: var(--accent); }
+.mod-panel { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
+.approval-head { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center; }
+.approval-buttons { display: flex; gap: 6px; }
+.warn-form .warn-extra { margin-top: -4px; }
+.warn-form input[type=number] { width: 8em; padding: 6px 8px; font: inherit; border: 1px solid var(--line); border-radius: var(--radius); background: var(--input-bg); color: var(--text); }
+
+/* Ignored members: folded-away posts, messages and chat lines */
+[data-ignored][hidden], .chat-log li > [hidden] { display: none !important; }
+.ignored-stub { background: var(--box); border: 1px dashed var(--line); border-radius: var(--radius); padding: 10px 16px; margin: 0 0 16px; color: var(--muted); font-size: 0.92em; }
+.chat-log li.chat-ignored { display: block; padding: 8px 20px; font-size: 0.9em; }
+.profile-buttons { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 8px 0; }
+.ignored-list { list-style: none; padding: 0; margin: 0 0 24px; display: grid; gap: 12px; }
+.ignored-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.ignored-head .ignored-stop { margin-left: auto; }
+.ignored-kinds { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; margin-top: 10px; border: 0; padding: 0; }
+.ignored-kinds legend { font-weight: 600; margin-bottom: 4px; }
+.ignored-kinds label.check { display: flex; gap: 6px; align-items: center; font-weight: 500; }
+
+/* Draft autosave note under an editor */
+.draft-status { font-size: 0.85em; margin: 4px 0 0; min-height: 1.2em; }
+.draft-status button { font-size: inherit; }

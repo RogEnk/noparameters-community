@@ -38,7 +38,10 @@
 
     <div class="page-head">
       <h1>Forums</h1>
-      {% if user.is_authenticated %}{% include "forums/_unread_actions.html" %}{% endif %}
+      <div class="topic-actions">
+        {% url 'forums:feed' as feed_url %}{% include "forums/_feed_link.html" with url=feed_url %}
+        {% if user.is_authenticated %}{% include "forums/_unread_actions.html" %}{% endif %}
+      </div>
     </div>
     {% for category in categories %}
     <details class="box category" data-forum="{{ category.pk }}"{% if category.pk not in collapsed_ids %} open{% endif %}>
@@ -120,6 +123,6 @@
 </div>
 {% endblock %}
 
-{% block scripts %}{{ emoticons|json_script:"chat-emoticons" }}<script src="{% static 'js/chatbox.js' %}"></script>
+{% block scripts %}{{ emoticons|json_script:"chat-emoticons" }}{{ chat_ignored|json_script:"chat-ignored" }}<script src="{% static 'js/chatbox.js' %}"></script>
 {% if user.is_authenticated %}<script src="{% static 'js/mentions.js' %}" data-lookup="{% url 'accounts:mention_lookup' %}"></script>{% endif %}
 <script src="{% static 'js/collapse.js' %}" defer></script>{% endblock %}

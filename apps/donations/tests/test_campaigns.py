@@ -87,7 +87,7 @@ class CampaignAdministrationTests(TestCase):
 
 class SandboxProgressPreviewTests(TestCase):
     def setUp(self):
-        self.settings = DonationSettings.objects.create(checkout_enabled=True)
+        self.settings = DonationSettings.objects.create(pk=1, checkout_enabled=True)
         self.year = timezone.localdate().year
         self.current = Campaign.objects.create(year=self.year, target_usd=Decimal("100.00"))
         Campaign.objects.create(year=self.year - 1, target_usd=Decimal("75.00"))

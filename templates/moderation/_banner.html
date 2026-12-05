@@ -1,0 +1,19 @@
+{% if user.is_authenticated %}{% with warnings=unread_warnings %}{% if warnings %}
+<section class="warning-banner" role="alert">
+  <h2>You've been given a warning</h2>
+  {% for w in warnings %}
+  <div class="warning-item">
+    <p><strong>{{ w.reason_text }}</strong>{% if w.points %} · {{ w.points }} point{{ w.points|pluralize }}{% endif %}{% if w.post %} · about <a href="{{ w.post.get_absolute_url }}">your post in {{ w.post.topic.title }}</a>{% endif %}</p>
+    {% if w.note_member %}<p class="warning-note">{{ w.note_member|linebreaksbr }}</p>{% endif %}
+    {% if w.is_suspending %}<p>You're suspended {% if w.suspension_indefinite %}until a moderator lifts it{% else %}until {{ w.suspended_until|date:"M j, Y g:i A" }}{% endif %}: you can read, but not post, chat, send messages or react.</p>{% endif %}
+    {% if w.is_moderating %}<p>Until {{ w.moderate_until|date:"M j, Y" }}, your posts wait for a moderator's approval.</p>{% endif %}
+  </div>
+  {% endfor %}
+  <form method="post" action="{% url 'moderation:my_warnings' %}" class="inline">
+    {% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <button class="button primary small">I understand</button> <a href="{% url 'moderation:my_warnings' %}">See all my warnings</a>
+  </form>
+</section>
+{% else %}{% with s=suspension %}{% if s %}
+<ul class="flash"><li class="error">You're suspended{% if s.indefinite %} until a moderator lifts it{% else %} until {{ s.until|date:"M j, Y g:i A" }}{% endif %}. You can read, but not post. <a href="{% url 'moderation:my_warnings' %}">Why?</a></li></ul>
+{% endif %}{% endwith %}{% endif %}{% endwith %}{% endif %}

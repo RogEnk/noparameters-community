@@ -44,6 +44,7 @@ FIELDS = {
     "digest_hour": ("DIGEST_HOUR", int),
     "digest_weekday": ("DIGEST_WEEKDAY", int),
     "unread_days": ("UNREAD_DAYS", int),
+    "new_member_approval_posts": ("NEW_MEMBER_APPROVAL_POSTS", int),
     "registration_email_confirm": ("REGISTRATION_EMAIL_CONFIRM", bool),
     "stopforumspam": ("STOPFORUMSPAM", bool),
     "stopforumspam_min_confidence": ("STOPFORUMSPAM_MIN_CONFIDENCE", float),

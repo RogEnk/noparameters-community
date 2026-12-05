@@ -233,6 +233,11 @@ class SiteSettings(models.Model):
         null=True, blank=True, verbose_name="unread window (days)",
         help_text="Posts older than this always count as read, so Unread content stays short. Default 30.",
     )
+    new_member_approval_posts = models.PositiveSmallIntegerField(
+        null=True, blank=True, verbose_name="approve new members' first posts",
+        help_text="A new member's posts wait for a moderator until this many have been approved. "
+                  "0 turns it off. Moderators find them under Approval in the header.",
+    )
     registration_email_confirm = models.BooleanField(
         null=True, verbose_name="confirm sign-ups by email",
         help_text="New accounts stay inactive until the emailed link is clicked.",
